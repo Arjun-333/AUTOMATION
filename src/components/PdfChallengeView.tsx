@@ -673,6 +673,7 @@ export function PdfChallengeView({
                         <th className="px-3 py-2 font-bold">Participant</th>
                         <th className="px-3 py-2 font-bold">Matches</th>
                         <th className="px-3 py-2 font-bold">Points</th>
+                        <th className="px-3 py-2 font-bold">Submitted At</th>
                         <th className="px-3 py-2 font-bold">Status</th>
                       </tr>
                     </thead>
@@ -690,6 +691,13 @@ export function PdfChallengeView({
                           </td>
                           <td className="px-3 py-2 font-mono font-bold text-[#0077C8]">
                             {entry.points} pts
+                          </td>
+                          <td className="px-3 py-2 font-mono text-xs text-neutral-600">
+                            {new Date(entry.timestamp).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              second: '2-digit',
+                            })}
                           </td>
                           <td className="px-3 py-2">
                             {entry.isWinner ? (

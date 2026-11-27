@@ -90,7 +90,10 @@ async function getArenaState() {
       await saveArenaState(memoryState);
       return memoryState;
     }
-    const parsed = JSON.parse(data.result);
+    let parsed = JSON.parse(data.result);
+    if (typeof parsed === 'string') {
+      parsed = JSON.parse(parsed);
+    }
     if (parsed && parsed.pdf && parsed.excel) {
       memoryState = parsed;
       return parsed;
@@ -106,13 +109,13 @@ async function saveArenaState(state) {
   const redis = getRedisConfig();
   if (!redis) return;
   try {
-    await fetch(`${redis.url}/set/${encodeURIComponent(STATE_KEY)}`, {
+    await fetch(redis.url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${redis.token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(JSON.stringify(state)),
+      body: JSON.stringify(['SET', STATE_KEY, JSON.stringify(state)]),
     });
   } catch {
     // ignore transient Redis write error
@@ -136,7 +139,11 @@ function isValidPin(pin) {
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'rpa-challenge-arena' });
+  res.json({
+    ok: true,
+    service: 'rpa-challenge-arena',
+    redisConfigured: Boolean(getRedisConfig()),
+  });
 });
 
 const COMPETITOR_USN_REGEX = /^[1-4][A-Za-z]{2}\d{2}[A-Za-z]{2,3}\d{3}$/;
