@@ -304,7 +304,7 @@ export function ExcelChallengeView({
               Excel Data Detective
             </h1>
             <p className="text-xs sm:text-sm text-neutral-600">
-              150 student records • 30 intentional errors (10 Easy, 10 Medium, 10 Hard) • 15–20 min
+              150 student records • 30 intentional errors (10 Easy, 10 Medium, 10 Hard)
             </p>
           </div>
         </div>

@@ -339,7 +339,7 @@ export function PdfChallengeView({
               PDF Mystery Scanner
             </h1>
             <p className="text-xs sm:text-sm text-neutral-600">
-              67 PDFs • 7 containing numerical digits • 5 password-protected
+              67 PDFs • 7 containing numerical digits
             </p>
           </div>
         </div>
@@ -480,7 +480,7 @@ export function PdfChallengeView({
               </h3>
               <ul className="space-y-2 text-sm text-[#171717] list-disc pl-5">
                 <li>Download and open <code className="font-mono text-[#0077C8]">67_PDF_Mystery_Challenge.zip</code>.</li>
-                <li>Inspect all 67 PDF documents (5 are password-protected).</li>
+                <li>Inspect all 67 PDF documents.</li>
                 <li>Identify the exact <strong>7 PDFs</strong> containing at least one numerical digit (0–9).</li>
                 <li>First participant to submit all 7 correct filenames wins and stops the clock.</li>
               </ul>

@@ -57,7 +57,7 @@ export function HomeDashboard({
           stats={[
             { label: 'Total PDFs', value: '67' },
             { label: 'Expected Matches', value: '7' },
-            { label: 'Password-Protected', value: '5' },
+            { label: 'Format', value: 'ZIP / PDF' },
           ]}
           hasWinner={Boolean(arena.pdf.winner)}
           hasAutomation={Boolean(arena.pdf.pdfResult)}
@@ -72,7 +72,7 @@ export function HomeDashboard({
           stats={[
             { label: 'Total Records', value: '150' },
             { label: 'Intended Errors', value: '30' },
-            { label: 'Manual Challenge', value: '15–20 min' },
+            { label: 'Format', value: 'XLSX' },
           ]}
           hasWinner={Boolean(arena.excel.winner)}
           hasAutomation={Boolean(arena.excel.excelResult)}
