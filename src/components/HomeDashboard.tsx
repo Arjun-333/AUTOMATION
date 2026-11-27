@@ -55,7 +55,7 @@ export function HomeDashboard({
           title="PDF Mystery Scanner"
           description="67 documents. Seven contain numbers. Can you find them before the bot?"
           icon={<FileText className="h-6 w-6" />}
-          difficulty="Intermediate"
+          difficulty="Challenge 1"
           stats={[
             { label: 'Total PDFs', value: '67' },
             { label: 'Expected Matches', value: '7' },
@@ -70,7 +70,7 @@ export function HomeDashboard({
           title="Excel Data Detective"
           description="150 student records. 30 intentional error records. Can you identify them?"
           icon={<FileSpreadsheet className="h-6 w-6" />}
-          difficulty="Intermediate"
+          difficulty="Challenge 2"
           stats={[
             { label: 'Total Records', value: '150' },
             { label: 'Intended Errors', value: '30' },
