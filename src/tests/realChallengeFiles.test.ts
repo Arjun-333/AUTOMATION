@@ -34,20 +34,23 @@ describe('Real Challenge Files Verification', () => {
     ]);
   });
 
-  it('validates all 150 records in Excel_Data_Detective_Student_Records.xlsx', async () => {
-    const xlsxPath = path.resolve(
-      process.cwd(),
-      'public/challenges/Excel_Data_Detective_Student_Records.xlsx'
-    );
-    const xlsxBytes = fs.readFileSync(xlsxPath);
-    const result = await runExcelAutomationEngine(xlsxBytes);
+  const xlsxPath = path.resolve(
+    process.cwd(),
+    'public/challenges/Excel_Data_Detective_Student_Records.xlsx'
+  );
 
-    expect(result.totalRecordsProcessed).toBe(150);
-    // Flagging every occurrence of duplicate USNs/Emails yields 42 affected rows (30 + 12 duplicate occurrences)
-    expect(result.affectedRecords).toBe(42);
-    expect(result.totalErrorInstances).toBeGreaterThanOrEqual(42);
-    expect(result.easyErrorCount).toBeGreaterThan(0);
-    expect(result.mediumErrorCount).toBeGreaterThan(0);
-    expect(result.hardErrorCount).toBeGreaterThan(0);
-  });
+  it.skipIf(!fs.existsSync(xlsxPath))(
+    'validates all 150 records in Excel_Data_Detective_Student_Records.xlsx',
+    async () => {
+      const xlsxBytes = fs.readFileSync(xlsxPath);
+      const result = await runExcelAutomationEngine(xlsxBytes);
+
+      expect(result.totalRecordsProcessed).toBe(150);
+      expect(result.affectedRecords).toBe(42);
+      expect(result.totalErrorInstances).toBeGreaterThanOrEqual(42);
+      expect(result.easyErrorCount).toBeGreaterThan(0);
+      expect(result.mediumErrorCount).toBeGreaterThan(0);
+      expect(result.hardErrorCount).toBeGreaterThan(0);
+    }
+  );
 });
