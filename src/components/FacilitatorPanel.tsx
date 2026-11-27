@@ -1,0 +1,425 @@
+import { useState, type ChangeEvent } from 'react';
+import {
+  Award,
+  Eye,
+  FileSpreadsheet,
+  KeyRound,
+  Lock,
+  Pause,
+  Play,
+  RotateCcw,
+  Shield,
+  Square,
+  Unlock,
+  X,
+} from 'lucide-react';
+import type { ChallengeId, ChallengeRoundState, WinnerRecord } from '../types/arena';
+import { formatDuration, getElapsedMs } from '../engines/timer';
+import { runExcelAutomationEngine } from '../engines/excelEngine';
+import {
+  overrideChallengeWinner,
+  registerExcelAnswerKey,
+  revealPrivateAnswerKey,
+  verifyFacilitatorPin,
+} from '../services/api';
+
+interface FacilitatorPanelProps {
+  isOpen: boolean;
+  onClose: () => void;
+  pin: string | null;
+  onUnlockPin: (pin: string) => void;
+  onLockPin: () => void;
+  pdfRound: ChallengeRoundState;
+  excelRound: ChallengeRoundState;
+  onSelectChallenge: (id: ChallengeId) => void;
+  onStartManual: (id: ChallengeId) => void;
+  onPauseManual: (id: ChallengeId) => void;
+  onResumeManual: (id: ChallengeId) => void;
+  onEndManual: (id: ChallengeId) => void;
+  onOverrideWinner: (id: ChallengeId, winner: WinnerRecord) => void;
+  onResetChallenge: (id: ChallengeId, pin: string) => Promise<void>;
+}
+
+export function FacilitatorPanel({
+  isOpen,
+  onClose,
+  pin,
+  onUnlockPin,
+  onLockPin,
+  pdfRound,
+  excelRound,
+  onSelectChallenge,
+  onStartManual,
+  onPauseManual,
+  onResumeManual,
+  onEndManual,
+  onOverrideWinner,
+  onResetChallenge,
+}: FacilitatorPanelProps) {
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<ChallengeId>('pdf');
+  const [revealedKey, setRevealedKey] = useState<(string | number)[] | null>(null);
+  const [overrideName, setOverrideName] = useState('');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!isOpen) return null;
+
+  const activeRound = selected === 'pdf' ? pdfRound : excelRound;
+  const isManualFinished =
+    Boolean(activeRound.winner) || activeRound.manualTimer.status === 'finished';
+
+  const handleVerifyPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError(null);
+    setBusy(true);
+    try {
+      const valid = await verifyFacilitatorPin(pinInput);
+      if (valid) {
+        onUnlockPin(pinInput);
+        setPinInput('');
+      } else {
+        setPinError('Incorrect facilitator PIN.');
+      }
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : 'Unable to verify PIN with local server.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevealKey = async () => {
+    if (!pin) return;
+    setStatusMsg(null);
+    try {
+      const key = await revealPrivateAnswerKey(pin, selected);
+      setRevealedKey(key);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Failed to reveal answer key.');
+    }
+  };
+
+  const handlePreloadExcelKey = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !pin) return;
+    setStatusMsg(null);
+    setBusy(true);
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const res = await runExcelAutomationEngine(buf);
+      await registerExcelAnswerKey(pin, res.affectedRowNumbers);
+      setStatusMsg(
+        `Registered ${res.affectedRowNumbers.length} erroneous row numbers privately on the server (answer key remains hidden).`
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Failed to register Excel key.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOverride = async () => {
+    if (!pin || !overrideName.trim()) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const elapsedMs = getElapsedMs(activeRound.manualTimer);
+      const res = await overrideChallengeWinner({
+        pin,
+        challenge: selected,
+        participantName: overrideName.trim(),
+        elapsedMs,
+      });
+      onOverrideWinner(selected, res.winner);
+      setOverrideName('');
+      setStatusMsg(`Recorded winner: ${res.winner.participantName}`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Override failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (!pin) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      await onResetChallenge(selected, pin);
+      setRevealedKey(null);
+      setStatusMsg(`Reset ${selected.toUpperCase()} challenge state and winner lock.`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Reset failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded border border-[#D9DEE5] bg-white p-6 shadow-xl">
+        <div className="flex items-center justify-between border-b border-[#D9DEE5] pb-4">
+          <div className="flex items-center gap-2.5">
+            <Shield className="h-5 w-5 text-[#0077C8]" />
+            <h2 className="text-lg font-bold text-[#171717]">Facilitator Control Center</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1.5 text-neutral-500 hover:bg-[#F2F4F7] hover:text-[#171717] cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {!pin ? (
+          <form onSubmit={handleVerifyPin} className="mt-6 space-y-4">
+            <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 text-sm text-neutral-700">
+              <p className="flex items-center gap-2 font-bold text-[#171717]">
+                <Lock className="h-4 w-4 text-[#F36F21]" />
+                Enter Facilitator PIN
+              </p>
+              <p className="mt-1 text-xs text-neutral-600">
+                Event-level PIN gate (default: <code className="font-mono text-[#0077C8] font-semibold">2026</code>) to manage rounds, unlock PDF passwords, reveal answer keys, and reset challenges.
+              </p>
+            </div>
+
+            <div className="flex gap-3">
+              <input
+                type="password"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="Enter PIN..."
+                autoFocus
+                className="flex-1 rounded border border-[#D9DEE5] bg-white px-4 py-2.5 text-sm text-[#171717] focus:border-[#0077C8] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={busy || !pinInput.trim()}
+                className="inline-flex items-center gap-2 rounded bg-[#0077C8] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0062A6] disabled:opacity-50 cursor-pointer"
+              >
+                <KeyRound className="h-4 w-4" />
+                Unlock
+              </button>
+            </div>
+            {pinError && <p className="text-xs font-medium text-rose-700">{pinError}</p>}
+          </form>
+        ) : (
+          <div className="mt-5 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelected('pdf');
+                    setRevealedKey(null);
+                    setStatusMsg(null);
+                  }}
+                  className={`rounded px-4 py-2 text-sm font-semibold cursor-pointer ${
+                    selected === 'pdf'
+                      ? 'bg-[#0077C8] text-white'
+                      : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
+                  }`}
+                >
+                  PDF Mystery Scanner
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelected('excel');
+                    setRevealedKey(null);
+                    setStatusMsg(null);
+                  }}
+                  className={`rounded px-4 py-2 text-sm font-semibold cursor-pointer ${
+                    selected === 'excel'
+                      ? 'bg-[#0077C8] text-white'
+                      : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
+                  }`}
+                >
+                  Excel Data Detective
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={onLockPin}
+                className="inline-flex items-center gap-1.5 rounded border border-[#D9DEE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#171717] hover:bg-[#F2F4F7] cursor-pointer"
+              >
+                <Unlock className="h-3.5 w-3.5 text-emerald-600" />
+                Lock Panel
+              </button>
+            </div>
+
+            {/* Timer & Round Controls */}
+            <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-neutral-600">
+                  Manual Round Controls
+                </span>
+                <span className="font-mono text-sm font-bold text-[#171717]">
+                  {formatDuration(getElapsedMs(activeRound.manualTimer))} ({activeRound.manualTimer.status})
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {activeRound.manualTimer.status === 'idle' && (
+                  <button
+                    type="button"
+                    onClick={() => onStartManual(selected)}
+                    className="inline-flex items-center gap-1.5 rounded bg-[#0077C8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0062A6] cursor-pointer"
+                  >
+                    <Play className="h-3.5 w-3.5" /> Start Round
+                  </button>
+                )}
+                {activeRound.manualTimer.status === 'running' && (
+                  <button
+                    type="button"
+                    onClick={() => onPauseManual(selected)}
+                    className="inline-flex items-center gap-1.5 rounded bg-[#F36F21] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#D95E16] cursor-pointer"
+                  >
+                    <Pause className="h-3.5 w-3.5" /> Pause
+                  </button>
+                )}
+                {activeRound.manualTimer.status === 'paused' && (
+                  <button
+                    type="button"
+                    onClick={() => onResumeManual(selected)}
+                    className="inline-flex items-center gap-1.5 rounded bg-[#0077C8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0062A6] cursor-pointer"
+                  >
+                    <Play className="h-3.5 w-3.5" /> Resume
+                  </button>
+                )}
+                {(activeRound.manualTimer.status === 'running' ||
+                  activeRound.manualTimer.status === 'paused') && (
+                  <button
+                    type="button"
+                    onClick={() => onEndManual(selected)}
+                    className="inline-flex items-center gap-1.5 rounded border border-[#D9DEE5] bg-white px-3.5 py-2 text-xs font-semibold text-[#171717] hover:bg-neutral-100 cursor-pointer"
+                  >
+                    <Square className="h-3.5 w-3.5" /> End Manual Round
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectChallenge(selected);
+                    onClose();
+                  }}
+                  className="ml-auto rounded border border-[#D9DEE5] bg-white px-3.5 py-2 text-xs font-semibold text-[#0077C8] hover:bg-blue-50 cursor-pointer"
+                >
+                  Open Challenge View
+                </button>
+              </div>
+            </div>
+
+            {/* Excel silent key pre-registration */}
+            {selected === 'excel' && (
+              <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#171717]">
+                  Pre-Load Excel Answer Key (Private)
+                </div>
+                <p className="text-xs text-neutral-600">
+                  Upload <code className="font-mono text-[#0077C8]">Excel_Data_Detective_Student_Records.xlsx</code> before the manual round so student row submissions can be auto-validated on the server without revealing answers.
+                </p>
+                <label className="inline-flex items-center gap-2 rounded border border-[#0077C8] bg-white px-3.5 py-2 text-xs font-semibold text-[#0077C8] hover:bg-blue-50 cursor-pointer">
+                  <FileSpreadsheet className="h-4 w-4" />
+                  Register Workbook Key Privately
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls"
+                    onChange={handlePreloadExcelKey}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            )}
+
+            {/* Winner override */}
+            {!activeRound.winner && (
+              <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 space-y-2.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-neutral-600">
+                  Manual Winner Override
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={overrideName}
+                    onChange={(e) => setOverrideName(e.target.value)}
+                    placeholder="Participant name..."
+                    className="flex-1 rounded border border-[#D9DEE5] bg-white px-3 py-2 text-xs text-[#171717] focus:border-[#0077C8] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || !overrideName.trim()}
+                    onClick={handleOverride}
+                    className="inline-flex items-center gap-1.5 rounded bg-[#F36F21] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#D95E16] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Award className="h-3.5 w-3.5" /> Record Winner
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Answer key reveal & reset */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#D9DEE5]">
+              <button
+                type="button"
+                disabled={!isManualFinished}
+                onClick={handleRevealKey}
+                title={
+                  isManualFinished
+                    ? 'Reveal answer key'
+                    : 'Complete or end the manual round before revealing the answer key'
+                }
+                className="inline-flex items-center gap-1.5 rounded border border-[#D9DEE5] bg-[#F2F4F7] px-4 py-2 text-xs font-semibold text-[#171717] hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <Eye className="h-4 w-4" />
+                {isManualFinished ? 'Reveal Answer Key' : 'Reveal Key (Finish Manual Round First)'}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleReset}
+                className="inline-flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Reset {selected.toUpperCase()} Challenge
+              </button>
+            </div>
+
+            {statusMsg && (
+              <div className="rounded border border-[#0077C8]/30 bg-blue-50 px-4 py-2.5 text-xs font-medium text-[#0077C8]">
+                {statusMsg}
+              </div>
+            )}
+
+            {revealedKey && (
+              <div className="rounded border border-[#F36F21]/50 bg-orange-50 p-4 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#F36F21]">
+                  Private Answer Key ({revealedKey.length} items)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {revealedKey.length > 0 ? (
+                    revealedKey.map((item) => (
+                      <span
+                        key={String(item)}
+                        className="rounded border border-[#D9DEE5] bg-white px-2.5 py-1 font-mono text-xs font-semibold text-[#171717]"
+                      >
+                        {String(item)}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-xs text-neutral-600">
+                      No Excel answer key registered yet. Upload the workbook in Stage 2 or Facilitator Panel.
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
