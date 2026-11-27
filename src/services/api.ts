@@ -74,11 +74,50 @@ export async function revealPrivateAnswerKey(
   return data.answerKey;
 }
 
+export interface PdfLeaderboardEntry {
+  participantName: string;
+  matchedCount: number;
+  points: number;
+  elapsedMs: number;
+  timestamp: string;
+  isWinner: boolean;
+}
+
+export interface PdfLeaderboardResponse {
+  leaderboard: PdfLeaderboardEntry[];
+  attemptsUsed: number;
+  maxAttempts: number;
+  canSubmit: boolean;
+}
+
+export async function fetchPdfLeaderboard(
+  username?: string
+): Promise<PdfLeaderboardResponse> {
+  const qs = username ? `?username=${encodeURIComponent(username)}` : '';
+  const res = await fetch(`/api/challenge/pdf/leaderboard${qs}`);
+  if (!res.ok) {
+    throw new Error('Failed to fetch leaderboard');
+  }
+  return res.json();
+}
+
+export async function allowPdfRetry(
+  pin: string,
+  participantName: string
+): Promise<{ ok: boolean; participantName: string; maxAttempts: number }> {
+  return postJson('/api/facilitator/pdf-allow-retry', { pin, participantName });
+}
+
 export interface SubmitResponse {
   correct: boolean;
   isWinner: boolean;
   winnerLocked: boolean;
   winner?: WinnerRecord;
+  points?: number;
+  matchedCount?: number;
+  attemptsUsed?: number;
+  maxAttempts?: number;
+  leaderboard?: PdfLeaderboardEntry[];
   message: string;
 }
 

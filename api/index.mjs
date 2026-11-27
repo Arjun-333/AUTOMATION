@@ -32,6 +32,9 @@ const roundState = {
   pdf: {
     winner: null,
     answerKey: PDF_ANSWER_KEY,
+    leaderboard: [], // { participantName, matchedCount, points, elapsedMs, timestamp, isWinner }
+    attemptCounts: {}, // normalizedName -> number
+    maxAttempts: {}, // normalizedName -> number (default 1)
   },
   excel: {
     winner: null,
@@ -81,6 +84,7 @@ app.get('/api/challenge/state', (_req, res) => {
     pdf: {
       hasWinner: Boolean(roundState.pdf.winner),
       winner: roundState.pdf.winner,
+      leaderboard: getSortedPdfLeaderboard(),
     },
     excel: {
       hasWinner: Boolean(roundState.excel.winner),
@@ -91,6 +95,44 @@ app.get('/api/challenge/state', (_req, res) => {
         ? roundState.excel.answerKeyRows.length
         : 30,
     },
+  });
+});
+
+function getSortedPdfLeaderboard() {
+  return [...roundState.pdf.leaderboard].sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    return a.timestamp.localeCompare(b.timestamp);
+  });
+}
+
+app.get('/api/challenge/pdf/leaderboard', (req, res) => {
+  const username = String(req.query.username || '').trim().toLowerCase();
+  const used = username ? roundState.pdf.attemptCounts[username] || 0 : 0;
+  const max = username ? roundState.pdf.maxAttempts[username] || 1 : 1;
+  res.json({
+    leaderboard: getSortedPdfLeaderboard(),
+    attemptsUsed: used,
+    maxAttempts: max,
+    canSubmit: username ? used < max && !roundState.pdf.winner : !roundState.pdf.winner,
+  });
+});
+
+app.post('/api/facilitator/pdf-allow-retry', (req, res) => {
+  const { pin, participantName } = req.body || {};
+  if (!isValidPin(pin)) {
+    return res.status(403).json({ error: 'Invalid facilitator PIN' });
+  }
+  const key = String(participantName || '').trim().toLowerCase();
+  if (!key) {
+    return res.status(400).json({ error: 'Participant name is required.' });
+  }
+  const currentUsed = roundState.pdf.attemptCounts[key] || 0;
+  const currentMax = roundState.pdf.maxAttempts[key] || 1;
+  roundState.pdf.maxAttempts[key] = Math.max(currentMax + 1, currentUsed + 1);
+  res.json({
+    ok: true,
+    participantName: String(participantName).trim(),
+    maxAttempts: roundState.pdf.maxAttempts[key],
   });
 });
 
@@ -147,22 +189,59 @@ app.post('/api/challenge/pdf/submit', (req, res) => {
     });
   }
 
+  const normUser = name.toLowerCase();
+  const used = roundState.pdf.attemptCounts[normUser] || 0;
+  const maxAllowed = roundState.pdf.maxAttempts[normUser] || 1;
+  if (used >= maxAllowed) {
+    return res.status(403).json({
+      error:
+        'You have already used your submission limit. Ask the Admin to grant a second attempt.',
+    });
+  }
+
   const submitted = Array.isArray(filenames) ? filenames : [];
   const normalizedUnique = Array.from(
     new Set(submitted.map(normalizePdfFilename).filter(Boolean))
   );
   const expectedSet = new Set(PDF_ANSWER_KEY.map(normalizePdfFilename));
 
+  const matchedCount = normalizedUnique.filter((f) => expectedSet.has(f)).length;
+  const points = matchedCount * 100;
   const isExactMatch =
-    normalizedUnique.length === expectedSet.size &&
-    normalizedUnique.every((f) => expectedSet.has(f));
+    normalizedUnique.length === expectedSet.size && matchedCount === expectedSet.size;
+
+  roundState.pdf.attemptCounts[normUser] = used + 1;
+  const ts = submissionTimestamp || new Date().toISOString();
+
+  // Upsert participant's latest/best entry on the leaderboard
+  const existingIdx = roundState.pdf.leaderboard.findIndex(
+    (entry) => entry.participantName.toLowerCase() === normUser
+  );
+  const entry = {
+    participantName: name,
+    matchedCount,
+    points,
+    elapsedMs: Number(elapsedMs) || 0,
+    timestamp: ts,
+    isWinner: isExactMatch,
+  };
+  if (existingIdx >= 0) {
+    roundState.pdf.leaderboard[existingIdx] = entry;
+  } else {
+    roundState.pdf.leaderboard.push(entry);
+  }
 
   if (!isExactMatch) {
     return res.json({
       correct: false,
       isWinner: false,
       winnerLocked: false,
-      message: 'Submission is incomplete or does not match all 7 target PDFs. Timer continues!',
+      points,
+      matchedCount,
+      attemptsUsed: roundState.pdf.attemptCounts[normUser],
+      maxAttempts: maxAllowed,
+      leaderboard: getSortedPdfLeaderboard(),
+      message: `Submitted! Score: ${points} pts (${matchedCount}/7 matches). Timer continues!`,
     });
   }
 
@@ -170,7 +249,7 @@ app.post('/api/challenge/pdf/submit', (req, res) => {
     participantName: name,
     challengeId: 'pdf',
     challengeName: 'PDF Mystery Scanner',
-    submissionTimestamp: submissionTimestamp || new Date().toISOString(),
+    submissionTimestamp: ts,
     completionDurationMs: Number(elapsedMs) || 0,
     correctnessStatus: 'verified_winner',
     submittedAnswers: normalizedUnique,
@@ -183,7 +262,12 @@ app.post('/api/challenge/pdf/submit', (req, res) => {
     isWinner: true,
     winnerLocked: true,
     winner,
-    message: `WE HAVE A WINNER! ${name}`,
+    points,
+    matchedCount,
+    attemptsUsed: roundState.pdf.attemptCounts[normUser],
+    maxAttempts: maxAllowed,
+    leaderboard: getSortedPdfLeaderboard(),
+    message: `WE HAVE A WINNER! ${name} (${points} pts)`,
   });
 });
 
@@ -303,6 +387,9 @@ app.post('/api/challenge/reset', (req, res) => {
   }
   if (challenge === 'pdf' || challenge === 'all') {
     roundState.pdf.winner = null;
+    roundState.pdf.leaderboard = [];
+    roundState.pdf.attemptCounts = {};
+    roundState.pdf.maxAttempts = {};
   }
   if (challenge === 'excel' || challenge === 'all') {
     roundState.excel.winner = null;

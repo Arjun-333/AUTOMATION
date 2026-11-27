@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   Play,
   RotateCcw,
   Send,
+  Trophy,
   Upload,
 } from 'lucide-react';
 import type {
@@ -33,7 +34,13 @@ import {
   runPdfAutomationEngine,
   type PdfInputFile,
 } from '../engines/pdfEngine';
-import { fetchPdfPasswords, submitPdfAnswers, downloadChallengeAsset } from '../services/api';
+import {
+  fetchPdfLeaderboard,
+  fetchPdfPasswords,
+  submitPdfAnswers,
+  downloadChallengeAsset,
+  type PdfLeaderboardEntry,
+} from '../services/api';
 import { Stopwatch } from './Stopwatch';
 import { ProgressBar } from './ProgressBar';
 import { FirstChallengerWins } from './FirstChallengerWins';
@@ -109,6 +116,32 @@ export function PdfChallengeView({
   const [autoError, setAutoError] = useState<string | null>(null);
   const [downloadMsg, setDownloadMsg] = useState<string | null>(null);
 
+  const [leaderboard, setLeaderboard] = useState<PdfLeaderboardEntry[]>([]);
+  const [attemptsUsed, setAttemptsUsed] = useState(0);
+  const [maxAttempts, setMaxAttempts] = useState(1);
+
+  const activeLookupName = (participantName || defaultParticipantName).trim();
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      fetchPdfLeaderboard(activeLookupName || undefined)
+        .then((data) => {
+          if (!active) return;
+          setLeaderboard(data.leaderboard);
+          setAttemptsUsed(data.attemptsUsed);
+          setMaxAttempts(data.maxAttempts);
+        })
+        .catch(() => {});
+    };
+    load();
+    const timerId = setInterval(load, 5000);
+    return () => {
+      active = false;
+      clearInterval(timerId);
+    };
+  }, [activeLookupName]);
+
   const isManualLocked = Boolean(round.winner) || round.manualTimer.status === 'finished';
 
   const handleFilenameChange = (idx: number, val: string) => {
@@ -160,6 +193,10 @@ export function PdfChallengeView({
       };
 
       onRecordAttempt(attempt, res.winner);
+
+      if (res.leaderboard) setLeaderboard(res.leaderboard);
+      if (typeof res.attemptsUsed === 'number') setAttemptsUsed(res.attemptsUsed);
+      if (typeof res.maxAttempts === 'number') setMaxAttempts(res.maxAttempts);
 
       setSubmitFeedback({
         type: res.isWinner ? 'success' : 'error',
@@ -527,10 +564,23 @@ export function PdfChallengeView({
                 onSubmit={handleManualSubmit}
                 className="rounded border border-[#D9DEE5] bg-white p-5 sm:p-6 space-y-4"
               >
-                <div className="flex items-center justify-between border-b border-[#D9DEE5] pb-3">
+              <div className="flex items-center justify-between border-b border-[#D9DEE5] pb-3">
                   <h3 className="text-base font-bold text-[#171717]">Submit Challenger Answers</h3>
-                  <span className="text-xs font-semibold text-[#F36F21]">All 7 filenames required</span>
+                  <span className="text-xs font-semibold text-[#F36F21]">
+                    {isAdmin
+                      ? 'All 7 filenames required'
+                      : `Attempts: ${attemptsUsed} / ${maxAttempts}`}
+                  </span>
                 </div>
+
+                {!isAdmin && attemptsUsed >= maxAttempts && (
+                  <div className="flex items-start gap-2.5 rounded border border-[#F36F21]/50 bg-orange-50 px-4 py-3 text-xs font-medium text-[#171717]">
+                    <Lock className="h-4 w-4 text-[#F36F21] shrink-0 mt-0.5" />
+                    <span>
+                      You have used your {maxAttempts} allowed submission. Ask the Admin to grant a second attempt if needed.
+                    </span>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5">
@@ -581,7 +631,11 @@ export function PdfChallengeView({
 
                 <button
                   type="submit"
-                  disabled={isSubmitting || (isAdmin && round.manualTimer.status === 'idle')}
+                  disabled={
+                    isSubmitting ||
+                    (isAdmin && round.manualTimer.status === 'idle') ||
+                    (!isAdmin && attemptsUsed >= maxAttempts)
+                  }
                   className="inline-flex items-center gap-2 rounded bg-[#0077C8] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0062A6] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <Send className="h-4 w-4" />
@@ -594,6 +648,67 @@ export function PdfChallengeView({
                 )}
               </form>
             )}
+
+            {/* Live Challenge 1 Leaderboard (visible to all participants & admin) */}
+            <div className="rounded border border-[#D9DEE5] bg-white p-5">
+              <div className="flex items-center justify-between border-b border-[#D9DEE5] pb-3 mb-3">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-[#0077C8] flex items-center gap-2">
+                  <Trophy className="h-4 w-4 text-[#F36F21]" />
+                  Challenge 1 Leaderboard
+                </h3>
+                <span className="text-xs font-medium text-neutral-500">
+                  100 pts per matching PDF (Max 700 pts)
+                </span>
+              </div>
+              {leaderboard.length === 0 ? (
+                <p className="text-xs text-neutral-500 py-3 text-center">
+                  No submissions yet. Be the first on the leaderboard!
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead className="bg-[#F2F4F7] text-xs uppercase text-neutral-600 border-b border-[#D9DEE5]">
+                      <tr>
+                        <th className="px-3 py-2 font-bold">Rank</th>
+                        <th className="px-3 py-2 font-bold">Participant</th>
+                        <th className="px-3 py-2 font-bold">Matches</th>
+                        <th className="px-3 py-2 font-bold">Points</th>
+                        <th className="px-3 py-2 font-bold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#D9DEE5]">
+                      {leaderboard.map((entry, idx) => (
+                        <tr key={entry.participantName} className="hover:bg-[#F2F4F7]/60">
+                          <td className="px-3 py-2 font-mono font-bold text-[#171717]">
+                            #{idx + 1}
+                          </td>
+                          <td className="px-3 py-2 font-semibold text-[#171717]">
+                            {entry.participantName}
+                          </td>
+                          <td className="px-3 py-2 font-mono text-neutral-700">
+                            {entry.matchedCount} / 7
+                          </td>
+                          <td className="px-3 py-2 font-mono font-bold text-[#0077C8]">
+                            {entry.points} pts
+                          </td>
+                          <td className="px-3 py-2">
+                            {entry.isWinner ? (
+                              <span className="rounded border border-emerald-400 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                                Winner
+                              </span>
+                            ) : (
+                              <span className="rounded border border-[#D9DEE5] bg-[#F2F4F7] px-2 py-0.5 text-xs font-medium text-neutral-600">
+                                Submitted
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

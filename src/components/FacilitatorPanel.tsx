@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   Award,
   Eye,
@@ -7,6 +7,7 @@ import {
   Lock,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Shield,
   Square,
@@ -17,10 +18,13 @@ import type { ChallengeId, ChallengeRoundState, WinnerRecord } from '../types/ar
 import { formatDuration, getElapsedMs } from '../engines/timer';
 import { runExcelAutomationEngine } from '../engines/excelEngine';
 import {
+  allowPdfRetry,
+  fetchPdfLeaderboard,
   overrideChallengeWinner,
   registerExcelAnswerKey,
   revealPrivateAnswerKey,
   verifyFacilitatorPin,
+  type PdfLeaderboardEntry,
 } from '../services/api';
 
 interface FacilitatorPanelProps {
@@ -65,8 +69,17 @@ export function FacilitatorPanel({
   const [selected, setSelected] = useState<ChallengeId>('pdf');
   const [revealedKey, setRevealedKey] = useState<(string | number)[] | null>(null);
   const [overrideName, setOverrideName] = useState('');
+  const [retryName, setRetryName] = useState('');
+  const [pdfLeaderboard, setPdfLeaderboard] = useState<PdfLeaderboardEntry[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !pin || selected !== 'pdf') return;
+    fetchPdfLeaderboard()
+      .then((d) => setPdfLeaderboard(d.leaderboard))
+      .catch(() => {});
+  }, [isOpen, pin, selected]);
 
   if (!isOpen) return null;
 
@@ -315,6 +328,97 @@ export function FacilitatorPanel({
                 </button>
               </div>
             </div>
+
+            {/* PDF Retry Permission Control */}
+            {selected === 'pdf' && (
+              <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#171717]">
+                  Participant Retry Permissions (Challenge 1)
+                </div>
+                <p className="text-xs text-neutral-600">
+                  Contestants are limited to 1 submission. Grant an extra attempt to a participant below:
+                </p>
+
+                {pdfLeaderboard.length > 0 && (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    {pdfLeaderboard.map((entry) => (
+                      <div
+                        key={entry.participantName}
+                        className="flex items-center justify-between gap-2 rounded border border-[#D9DEE5] bg-white px-3 py-1.5 text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-[#171717]">
+                            {entry.participantName}
+                          </span>
+                          <span className="ml-2 font-mono text-[#0077C8]">
+                            {entry.points} pts ({entry.matchedCount}/7)
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy || entry.isWinner}
+                          onClick={async () => {
+                            if (!pin) return;
+                            setBusy(true);
+                            try {
+                              const r = await allowPdfRetry(pin, entry.participantName);
+                              setStatusMsg(
+                                `Granted attempt #${r.maxAttempts} to ${r.participantName}.`
+                              );
+                            } catch (err) {
+                              setStatusMsg(
+                                err instanceof Error ? err.message : 'Failed to allow retry.'
+                              );
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded bg-[#0077C8] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0062A6] disabled:opacity-40 cursor-pointer"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          Allow Retry
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={retryName}
+                    onChange={(e) => setRetryName(e.target.value)}
+                    placeholder="Or type participant username..."
+                    className="flex-1 rounded border border-[#D9DEE5] bg-white px-3 py-1.5 text-xs text-[#171717] focus:border-[#0077C8] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || !retryName.trim()}
+                    onClick={async () => {
+                      if (!pin || !retryName.trim()) return;
+                      setBusy(true);
+                      try {
+                        const r = await allowPdfRetry(pin, retryName.trim());
+                        setStatusMsg(
+                          `Granted attempt #${r.maxAttempts} to ${r.participantName}.`
+                        );
+                        setRetryName('');
+                      } catch (err) {
+                        setStatusMsg(
+                          err instanceof Error ? err.message : 'Failed to allow retry.'
+                        );
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded bg-[#F36F21] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#D95E16] disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Allow 2nd Attempt
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Excel Challenge Availability Gate + Silent Key Pre-registration */}
             {selected === 'excel' && (
