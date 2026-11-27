@@ -125,7 +125,11 @@ export function App() {
             onClick={() => setActiveView('home')}
             className="flex items-center gap-2.5 text-left cursor-pointer"
           >
-            <span className="inline-block h-6 w-1.5 bg-[#F36F21]" />
+            <img
+              src="/uipath-ajiet-logo.jpg"
+              alt="UiPath Community AJIET"
+              className="h-8 w-8 rounded-full object-cover border border-[#D9DEE5]"
+            />
             <span className="text-base sm:text-lg font-extrabold tracking-tight text-[#171717]">
               RPA CHALLENGE ARENA
             </span>
