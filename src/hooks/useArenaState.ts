@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ChallengeId,
   ChallengeRoundState,
@@ -84,6 +84,7 @@ function loadInitialState(): ArenaPersistedState {
 
 export function useArenaState() {
   const [state, setState] = useState<ArenaPersistedState>(loadInitialState);
+  const lastExcelToggleAtRef = useRef<number>(0);
 
   useEffect(() => {
     try {
@@ -97,21 +98,25 @@ export function useArenaState() {
   useEffect(() => {
     let active = true;
     const syncState = () => {
+      const requestStartedAt = Date.now();
       fetchServerChallengeState()
         .then((srv) => {
           if (!active) return;
-          setState((prev) => ({
-            ...prev,
-            pdf: {
-              ...prev.pdf,
-              winner: srv.pdf.winner ?? prev.pdf.winner,
-            },
-            excel: {
-              ...prev.excel,
-              winner: srv.excel.winner ?? prev.excel.winner,
-            },
-            excelUnlocked: srv.excel.unlocked,
-          }));
+          setState((prev) => {
+            const ignoreRemoteLock = lastExcelToggleAtRef.current > requestStartedAt - 6000;
+            return {
+              ...prev,
+              pdf: {
+                ...prev.pdf,
+                winner: srv.pdf.winner ?? prev.pdf.winner,
+              },
+              excel: {
+                ...prev.excel,
+                winner: srv.excel.winner ?? prev.excel.winner,
+              },
+              excelUnlocked: ignoreRemoteLock ? prev.excelUnlocked : srv.excel.unlocked,
+            };
+          });
         })
         .catch(() => {
           // Server might not be reachable in static-only test mode
@@ -275,7 +280,13 @@ export function useArenaState() {
 
   const toggleExcelUnlocked = useCallback(
     async (pin: string, unlocked: boolean) => {
+      lastExcelToggleAtRef.current = Date.now();
+      setState((prev) => ({
+        ...prev,
+        excelUnlocked: unlocked,
+      }));
       const res = await setExcelAvailability(pin, unlocked);
+      lastExcelToggleAtRef.current = Date.now();
       setState((prev) => ({
         ...prev,
         excelUnlocked: res.unlocked,

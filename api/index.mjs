@@ -262,6 +262,7 @@ app.post('/api/facilitator/participants/import', (req, res) => {
 });
 
 app.get('/api/challenge/state', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.json({
     pdf: {
       hasWinner: Boolean(roundState.pdf.winner),
@@ -304,6 +305,7 @@ app.get('/api/challenge/excel/leaderboard', (_req, res) => {
 });
 
 app.get('/api/challenge/pdf/leaderboard', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const username = String(req.query.username || '').trim().toLowerCase();
   const used = username ? roundState.pdf.attemptCounts[username] || 0 : 0;
   const max = username ? roundState.pdf.maxAttempts[username] || 1 : 1;
