@@ -185,7 +185,7 @@ export function FacilitatorPanel({
                 Enter Facilitator PIN
               </p>
               <p className="mt-1 text-xs text-neutral-600">
-                Event-level PIN gate (default: <code className="font-mono text-[#0077C8] font-semibold">2026</code>) to manage rounds, unlock PDF passwords, reveal answer keys, and reset challenges.
+                Enter the facilitator PIN to manage rounds, unlock PDF passwords, reveal answer keys, and reset challenges.
               </p>
             </div>
 
