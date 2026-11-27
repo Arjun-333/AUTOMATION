@@ -47,22 +47,77 @@ const PDF_PASSWORD_MAP = {
 
 // In-memory round state (note: in serverless environments, localStorage on the presenter's
 // browser also preserves winner locks and results across cold starts).
-const roundState = {
-  pdf: {
-    winner: null,
-    answerKey: PDF_ANSWER_KEY,
-    leaderboard: [], // { participantName, matchedCount, points, elapsedMs, timestamp, isWinner }
-    attemptCounts: {}, // normalizedName -> number
-    maxAttempts: {}, // normalizedName -> number (default 1)
-  },
-  excel: {
-    winner: null,
-    answerKeyRows: null,
-    unlocked: false,
-    leaderboard: [], // { participantName, matchedCount, points, elapsedMs, timestamp, isWinner }
-  },
-  participants: loadInitialParticipants(), // { id, name, password, displayName, lastLoginAt }
-};
+const STATE_KEY = 'rpa_arena_state_v1';
+
+function getRedisConfig() {
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  return url && token ? { url: url.replace(/\/$/, ''), token } : null;
+}
+
+function createDefaultState() {
+  return {
+    pdf: {
+      winner: null,
+      answerKey: PDF_ANSWER_KEY,
+      leaderboard: [],
+      attemptCounts: {},
+      maxAttempts: {},
+    },
+    excel: {
+      winner: null,
+      answerKeyRows: null,
+      unlocked: false,
+      leaderboard: [],
+    },
+    participants: loadInitialParticipants(),
+  };
+}
+
+let memoryState = createDefaultState();
+
+async function getArenaState() {
+  const redis = getRedisConfig();
+  if (!redis) return memoryState;
+  try {
+    const res = await fetch(`${redis.url}/get/${encodeURIComponent(STATE_KEY)}`, {
+      headers: { Authorization: `Bearer ${redis.token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) return memoryState;
+    const data = await res.json();
+    if (!data?.result) {
+      await saveArenaState(memoryState);
+      return memoryState;
+    }
+    const parsed = JSON.parse(data.result);
+    if (parsed && parsed.pdf && parsed.excel) {
+      memoryState = parsed;
+      return parsed;
+    }
+  } catch {
+    // Fallback to memoryState if Redis is temporarily unreachable
+  }
+  return memoryState;
+}
+
+async function saveArenaState(state) {
+  memoryState = state;
+  const redis = getRedisConfig();
+  if (!redis) return;
+  try {
+    await fetch(`${redis.url}/set/${encodeURIComponent(STATE_KEY)}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(JSON.stringify(state)),
+    });
+  } catch {
+    // ignore transient Redis write error
+  }
+}
 
 function normalizePdfFilename(name) {
   const base = String(name || '').trim().split(/[/\\]/).pop() || '';
@@ -86,7 +141,8 @@ app.get('/api/health', (_req, res) => {
 
 const COMPETITOR_USN_REGEX = /^[1-4][A-Za-z]{2}\d{2}[A-Za-z]{2,3}\d{3}$/;
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
+  const roundState = await getArenaState();
   const { username, password } = req.body || {};
   const u = String(username || '').trim();
   const p = String(password || '').trim();
@@ -138,25 +194,29 @@ app.post('/api/auth/login', (req, res) => {
     });
   }
 
+  await saveArenaState(roundState);
+
   return res.json({
     role: 'competitor',
     username: displayName,
   });
 });
 
-app.post('/api/facilitator/participants/list', (req, res) => {
+app.post('/api/facilitator/participants/list', async (req, res) => {
   const { pin } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
   }
+  const roundState = await getArenaState();
   res.json({ participants: roundState.participants });
 });
 
-app.post('/api/facilitator/participants/upsert', (req, res) => {
+app.post('/api/facilitator/participants/upsert', async (req, res) => {
   const { pin, id, name, password } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
   }
+  const roundState = await getArenaState();
   const cleanName = String(name || '').trim();
   const cleanPwd = String(password || '').trim().toUpperCase();
   if (!cleanName || !cleanPwd) {
@@ -201,6 +261,7 @@ app.post('/api/facilitator/participants/upsert', (req, res) => {
         roundState.pdf.winner.participantName = newDisplayName;
       }
     }
+    await saveArenaState(roundState);
     return res.json({ ok: true, participant: target, participants: roundState.participants });
   }
 
@@ -212,19 +273,22 @@ app.post('/api/facilitator/participants/upsert', (req, res) => {
     lastLoginAt: new Date().toISOString(),
   };
   roundState.participants.push(created);
+  await saveArenaState(roundState);
   res.json({ ok: true, participant: created, participants: roundState.participants });
 });
 
-app.post('/api/facilitator/participants/delete', (req, res) => {
+app.post('/api/facilitator/participants/delete', async (req, res) => {
   const { pin, id } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
   }
+  const roundState = await getArenaState();
   roundState.participants = roundState.participants.filter((pt) => pt.id !== id);
+  await saveArenaState(roundState);
   res.json({ ok: true, participants: roundState.participants });
 });
 
-app.post('/api/facilitator/participants/import', (req, res) => {
+app.post('/api/facilitator/participants/import', async (req, res) => {
   const { pin, entries } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
@@ -232,6 +296,7 @@ app.post('/api/facilitator/participants/import', (req, res) => {
   if (!Array.isArray(entries)) {
     return res.status(400).json({ error: 'entries must be an array' });
   }
+  const roundState = await getArenaState();
 
   let added = 0;
   let updated = 0;
@@ -260,6 +325,8 @@ app.post('/api/facilitator/participants/import', (req, res) => {
     }
   }
 
+  await saveArenaState(roundState);
+
   res.json({
     ok: true,
     added,
@@ -268,13 +335,14 @@ app.post('/api/facilitator/participants/import', (req, res) => {
   });
 });
 
-app.get('/api/challenge/state', (_req, res) => {
+app.get('/api/challenge/state', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  const roundState = await getArenaState();
   res.json({
     pdf: {
       hasWinner: Boolean(roundState.pdf.winner),
       winner: roundState.pdf.winner,
-      leaderboard: getSortedPdfLeaderboard(),
+      leaderboard: getSortedPdfLeaderboard(roundState),
     },
     excel: {
       hasWinner: Boolean(roundState.excel.winner),
@@ -288,43 +356,46 @@ app.get('/api/challenge/state', (_req, res) => {
   });
 });
 
-function getSortedPdfLeaderboard() {
+function getSortedPdfLeaderboard(roundState) {
   return [...roundState.pdf.leaderboard].sort((a, b) => {
     if (b.points !== a.points) return b.points - a.points;
     return a.timestamp.localeCompare(b.timestamp);
   });
 }
 
-function getSortedExcelLeaderboard() {
+function getSortedExcelLeaderboard(roundState) {
   return [...roundState.excel.leaderboard].sort((a, b) => {
     if (b.points !== a.points) return b.points - a.points;
     return a.timestamp.localeCompare(b.timestamp);
   });
 }
 
-app.get('/api/challenge/excel/leaderboard', (_req, res) => {
+app.get('/api/challenge/excel/leaderboard', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  const roundState = await getArenaState();
   res.json({
-    leaderboard: getSortedExcelLeaderboard(),
+    leaderboard: getSortedExcelLeaderboard(roundState),
     expectedCount: Array.isArray(roundState.excel.answerKeyRows)
       ? roundState.excel.answerKeyRows.length
       : 30,
   });
 });
 
-app.get('/api/challenge/pdf/leaderboard', (req, res) => {
+app.get('/api/challenge/pdf/leaderboard', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  const roundState = await getArenaState();
   const username = String(req.query.username || '').trim().toLowerCase();
   const used = username ? roundState.pdf.attemptCounts[username] || 0 : 0;
   const max = username ? roundState.pdf.maxAttempts[username] || 1 : 1;
   res.json({
-    leaderboard: getSortedPdfLeaderboard(),
+    leaderboard: getSortedPdfLeaderboard(roundState),
     attemptsUsed: used,
     maxAttempts: max,
     canSubmit: username ? used < max && !roundState.pdf.winner : !roundState.pdf.winner,
   });
 });
 
-app.post('/api/facilitator/pdf-allow-retry', (req, res) => {
+app.post('/api/facilitator/pdf-allow-retry', async (req, res) => {
   const { pin, participantName } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
@@ -333,9 +404,11 @@ app.post('/api/facilitator/pdf-allow-retry', (req, res) => {
   if (!key) {
     return res.status(400).json({ error: 'Participant name is required.' });
   }
+  const roundState = await getArenaState();
   const currentUsed = roundState.pdf.attemptCounts[key] || 0;
   const currentMax = roundState.pdf.maxAttempts[key] || 1;
   roundState.pdf.maxAttempts[key] = Math.max(currentMax + 1, currentUsed + 1);
+  await saveArenaState(roundState);
   res.json({
     ok: true,
     participantName: String(participantName).trim(),
@@ -356,20 +429,23 @@ app.post('/api/facilitator/pdf-passwords', (req, res) => {
   res.json({ passwords: PDF_PASSWORD_MAP });
 });
 
-app.post('/api/facilitator/excel-availability', (req, res) => {
+app.post('/api/facilitator/excel-availability', async (req, res) => {
   const { pin, unlocked } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
   }
+  const roundState = await getArenaState();
   roundState.excel.unlocked = Boolean(unlocked);
+  await saveArenaState(roundState);
   res.json({ ok: true, unlocked: roundState.excel.unlocked });
 });
 
-app.post('/api/facilitator/reveal-key', (req, res) => {
+app.post('/api/facilitator/reveal-key', async (req, res) => {
   const { pin, challenge } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
   }
+  const roundState = await getArenaState();
   if (challenge === 'pdf') {
     return res.json({ answerKey: roundState.pdf.answerKey });
   }
@@ -379,12 +455,13 @@ app.post('/api/facilitator/reveal-key', (req, res) => {
   return res.status(400).json({ error: 'Unknown challenge' });
 });
 
-app.post('/api/challenge/pdf/submit', (req, res) => {
+app.post('/api/challenge/pdf/submit', async (req, res) => {
   const { participantName, filenames, elapsedMs, submissionTimestamp } = req.body || {};
   const name = String(participantName || '').trim();
   if (!name) {
     return res.status(400).json({ error: 'Participant name is required.' });
   }
+  const roundState = await getArenaState();
 
   if (roundState.pdf.winner) {
     return res.json({
@@ -439,6 +516,7 @@ app.post('/api/challenge/pdf/submit', (req, res) => {
   }
 
   if (!isExactMatch) {
+    await saveArenaState(roundState);
     return res.json({
       correct: false,
       isWinner: false,
@@ -447,7 +525,7 @@ app.post('/api/challenge/pdf/submit', (req, res) => {
       matchedCount,
       attemptsUsed: roundState.pdf.attemptCounts[normUser],
       maxAttempts: maxAllowed,
-      leaderboard: getSortedPdfLeaderboard(),
+      leaderboard: getSortedPdfLeaderboard(roundState),
       message: `Submitted! Score: ${points} pts (${matchedCount}/7 matches). Timer continues!`,
     });
   }
@@ -463,6 +541,7 @@ app.post('/api/challenge/pdf/submit', (req, res) => {
   };
 
   roundState.pdf.winner = winner;
+  await saveArenaState(roundState);
 
   return res.json({
     correct: true,
@@ -473,12 +552,12 @@ app.post('/api/challenge/pdf/submit', (req, res) => {
     matchedCount,
     attemptsUsed: roundState.pdf.attemptCounts[normUser],
     maxAttempts: maxAllowed,
-    leaderboard: getSortedPdfLeaderboard(),
+    leaderboard: getSortedPdfLeaderboard(roundState),
     message: `WE HAVE A WINNER! ${name} (${points} pts)`,
   });
 });
 
-app.post('/api/challenge/excel/register-key', (req, res) => {
+app.post('/api/challenge/excel/register-key', async (req, res) => {
   const { pin, erroneousRows } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
@@ -486,20 +565,23 @@ app.post('/api/challenge/excel/register-key', (req, res) => {
   if (!Array.isArray(erroneousRows)) {
     return res.status(400).json({ error: 'erroneousRows must be an array' });
   }
+  const roundState = await getArenaState();
   const uniqueRows = Array.from(
     new Set(erroneousRows.map((r) => Number(r)).filter((n) => Number.isInteger(n) && n >= 2))
   ).sort((a, b) => a - b);
 
   roundState.excel.answerKeyRows = uniqueRows;
+  await saveArenaState(roundState);
   res.json({ ok: true, count: uniqueRows.length });
 });
 
-app.post('/api/challenge/excel/submit', (req, res) => {
+app.post('/api/challenge/excel/submit', async (req, res) => {
   const { participantName, rows, elapsedMs, submissionTimestamp } = req.body || {};
   const name = String(participantName || '').trim();
   if (!name) {
     return res.status(400).json({ error: 'Participant name is required.' });
   }
+  const roundState = await getArenaState();
 
   if (roundState.excel.winner) {
     return res.json({
@@ -547,13 +629,14 @@ app.post('/api/challenge/excel/submit', (req, res) => {
   }
 
   if (!isExactMatch) {
+    await saveArenaState(roundState);
     return res.json({
       correct: false,
       isWinner: false,
       winnerLocked: false,
       points,
       matchedCount,
-      leaderboard: getSortedExcelLeaderboard(),
+      leaderboard: getSortedExcelLeaderboard(roundState),
       message: `Submitted! Score: ${points} / ${expectedSet.size} pts. Timer continues!`,
     });
   }
@@ -569,6 +652,7 @@ app.post('/api/challenge/excel/submit', (req, res) => {
   };
 
   roundState.excel.winner = winner;
+  await saveArenaState(roundState);
 
   return res.json({
     correct: true,
@@ -577,21 +661,22 @@ app.post('/api/challenge/excel/submit', (req, res) => {
     winner,
     points,
     matchedCount,
-    leaderboard: getSortedExcelLeaderboard(),
+    leaderboard: getSortedExcelLeaderboard(roundState),
     message: `WE HAVE A WINNER! ${name} (${points}/${expectedSet.size} pts)`,
   });
 });
 
-app.post('/api/challenge/excel/finalize', (_req, res) => {
+app.post('/api/challenge/excel/finalize', async (_req, res) => {
+  const roundState = await getArenaState();
   if (roundState.excel.winner) {
     return res.json({
       finalized: true,
       winner: roundState.excel.winner,
-      leaderboard: getSortedExcelLeaderboard(),
+      leaderboard: getSortedExcelLeaderboard(roundState),
     });
   }
 
-  const sorted = getSortedExcelLeaderboard();
+  const sorted = getSortedExcelLeaderboard(roundState);
   if (sorted.length === 0) {
     return res.json({
       finalized: true,
@@ -611,15 +696,16 @@ app.post('/api/challenge/excel/finalize', (_req, res) => {
     correctnessStatus: 'verified_winner',
   };
   roundState.excel.winner = winner;
+  await saveArenaState(roundState);
 
   res.json({
     finalized: true,
     winner,
-    leaderboard: getSortedExcelLeaderboard(),
+    leaderboard: getSortedExcelLeaderboard(roundState),
   });
 });
 
-app.post('/api/challenge/override-winner', (req, res) => {
+app.post('/api/challenge/override-winner', async (req, res) => {
   const { pin, challenge, participantName, elapsedMs, submittedAnswers } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
@@ -631,6 +717,7 @@ app.post('/api/challenge/override-winner', (req, res) => {
   if (!name) {
     return res.status(400).json({ error: 'Participant name is required.' });
   }
+  const roundState = await getArenaState();
   if (roundState[challenge].winner) {
     return res.status(409).json({ error: 'Winner is already locked for this round.' });
   }
@@ -646,14 +733,16 @@ app.post('/api/challenge/override-winner', (req, res) => {
   };
 
   roundState[challenge].winner = winner;
+  await saveArenaState(roundState);
   res.json({ ok: true, winner });
 });
 
-app.post('/api/challenge/reset', (req, res) => {
+app.post('/api/challenge/reset', async (req, res) => {
   const { pin, challenge } = req.body || {};
   if (!isValidPin(pin)) {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
   }
+  const roundState = await getArenaState();
   if (challenge === 'pdf' || challenge === 'all') {
     roundState.pdf.winner = null;
     roundState.pdf.leaderboard = [];
@@ -664,6 +753,7 @@ app.post('/api/challenge/reset', (req, res) => {
     roundState.excel.winner = null;
     roundState.excel.leaderboard = [];
   }
+  await saveArenaState(roundState);
   res.json({ ok: true });
 });
 
