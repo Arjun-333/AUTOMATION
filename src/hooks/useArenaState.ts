@@ -93,30 +93,35 @@ export function useArenaState() {
     }
   }, [state]);
 
-  // Sync winner locks from local server on mount
+  // Sync winner locks & Challenge 2 availability from local server on mount and every 5s
   useEffect(() => {
     let active = true;
-    fetchServerChallengeState()
-      .then((srv) => {
-        if (!active) return;
-        setState((prev) => ({
-          ...prev,
-          pdf: {
-            ...prev.pdf,
-            winner: srv.pdf.winner ?? prev.pdf.winner,
-          },
-          excel: {
-            ...prev.excel,
-            winner: srv.excel.winner ?? prev.excel.winner,
-          },
-          excelUnlocked: srv.excel.unlocked || prev.excelUnlocked,
-        }));
-      })
-      .catch(() => {
-        // Server might not be reachable in static-only test mode
-      });
+    const syncState = () => {
+      fetchServerChallengeState()
+        .then((srv) => {
+          if (!active) return;
+          setState((prev) => ({
+            ...prev,
+            pdf: {
+              ...prev.pdf,
+              winner: srv.pdf.winner ?? prev.pdf.winner,
+            },
+            excel: {
+              ...prev.excel,
+              winner: srv.excel.winner ?? prev.excel.winner,
+            },
+            excelUnlocked: srv.excel.unlocked,
+          }));
+        })
+        .catch(() => {
+          // Server might not be reachable in static-only test mode
+        });
+    };
+    syncState();
+    const id = setInterval(syncState, 5000);
     return () => {
       active = false;
+      clearInterval(id);
     };
   }, []);
 
@@ -270,10 +275,10 @@ export function useArenaState() {
 
   const toggleExcelUnlocked = useCallback(
     async (pin: string, unlocked: boolean) => {
-      await setExcelAvailability(pin, unlocked).catch(() => {});
+      const res = await setExcelAvailability(pin, unlocked);
       setState((prev) => ({
         ...prev,
-        excelUnlocked: unlocked,
+        excelUnlocked: res.unlocked,
       }));
     },
     []

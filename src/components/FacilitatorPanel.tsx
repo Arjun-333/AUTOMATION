@@ -562,7 +562,25 @@ export function FacilitatorPanel({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onToggleExcelUnlocked(pin, !excelUnlocked)}
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setStatusMsg(null);
+                      try {
+                        await onToggleExcelUnlocked(pin, !excelUnlocked);
+                        setStatusMsg(
+                          !excelUnlocked
+                            ? 'Challenge 2 (Excel Data Detective) is now UNLOCKED for participants.'
+                            : 'Challenge 2 (Excel Data Detective) is now LOCKED.'
+                        );
+                      } catch (err) {
+                        setStatusMsg(
+                          err instanceof Error ? err.message : 'Failed to update Challenge 2 lock.'
+                        );
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
                     className={`inline-flex items-center gap-1.5 rounded px-4 py-2 text-xs font-semibold text-white cursor-pointer ${
                       excelUnlocked
                         ? 'bg-[#F36F21] hover:bg-[#D95E16]'
