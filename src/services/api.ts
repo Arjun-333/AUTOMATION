@@ -13,6 +13,19 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return data as T;
 }
 
+export interface LoginResponse {
+  role: 'admin' | 'competitor';
+  username: string;
+  adminToken?: string;
+}
+
+export async function loginUser(
+  username: string,
+  password: string
+): Promise<LoginResponse> {
+  return postJson<LoginResponse>('/api/auth/login', { username, password });
+}
+
 export async function fetchServerChallengeState(): Promise<{
   pdf: { hasWinner: boolean; winner: WinnerRecord | null };
   excel: {

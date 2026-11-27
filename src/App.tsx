@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Lock, Shield } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Lock, LogOut, Shield, User } from 'lucide-react';
 import type { ChallengeId, WinnerRecord } from './types/arena';
 import { useArenaState } from './hooks/useArenaState';
 import { HomeDashboard } from './components/HomeDashboard';
@@ -7,8 +7,26 @@ import { PdfChallengeView } from './components/PdfChallengeView';
 import { ExcelChallengeView } from './components/ExcelChallengeView';
 import { ResultsOverview } from './components/ResultsOverview';
 import { FacilitatorPanel } from './components/FacilitatorPanel';
+import { LoginPage } from './components/LoginPage';
+import type { LoginResponse } from './services/api';
 
 type NavView = 'home' | 'pdf' | 'excel' | 'results';
+
+const AUTH_STORAGE_KEY = 'rpa_arena_auth_v1';
+
+function loadAuthSession(): LoginResponse | null {
+  try {
+    const raw = sessionStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LoginResponse;
+    if (parsed && (parsed.role === 'admin' || parsed.role === 'competitor') && parsed.username) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 export function App() {
   const {
@@ -27,9 +45,45 @@ export function App() {
     toggleExcelUnlocked,
   } = useArenaState();
 
+  const [auth, setAuth] = useState<LoginResponse | null>(loadAuthSession);
   const [activeView, setActiveView] = useState<NavView>('home');
   const [facilitatorOpen, setFacilitatorOpen] = useState(false);
-  const [facilitatorPin, setFacilitatorPin] = useState<string | null>(null);
+  const [facilitatorPin, setFacilitatorPin] = useState<string | null>(
+    () => loadAuthSession()?.adminToken ?? null
+  );
+
+  useEffect(() => {
+    try {
+      if (auth) {
+        sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
+      } else {
+        sessionStorage.removeItem(AUTH_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [auth]);
+
+  if (!auth) {
+    return (
+      <LoginPage
+        onLoginSuccess={(session) => {
+          setAuth(session);
+          setFacilitatorPin(session.role === 'admin' ? session.adminToken ?? null : null);
+          setActiveView('home');
+        }}
+      />
+    );
+  }
+
+  const isAdmin = auth.role === 'admin';
+
+  const handleLogout = () => {
+    setAuth(null);
+    setFacilitatorPin(null);
+    setFacilitatorOpen(false);
+    setActiveView('home');
+  };
 
   const handleOverrideWinner = (id: ChallengeId, winner: WinnerRecord) => {
     recordSubmissionAttempt(
@@ -47,12 +101,18 @@ export function App() {
     );
   };
 
-  const navItems: { id: NavView; label: string }[] = [
-    { id: 'home', label: 'Home' },
-    { id: 'pdf', label: 'PDF Mystery' },
-    { id: 'excel', label: 'Excel Detective' },
-    { id: 'results', label: 'Results' },
-  ];
+  const navItems: { id: NavView; label: string }[] = isAdmin
+    ? [
+        { id: 'home', label: 'Home' },
+        { id: 'pdf', label: 'PDF Mystery' },
+        { id: 'excel', label: 'Excel Detective' },
+        { id: 'results', label: 'Results' },
+      ]
+    : [
+        { id: 'home', label: 'Home' },
+        { id: 'pdf', label: 'PDF Mystery' },
+        { id: 'excel', label: 'Excel Detective' },
+      ];
 
   return (
     <div className="min-h-screen bg-white text-[#171717] flex flex-col">
@@ -75,7 +135,7 @@ export function App() {
           <nav className="flex flex-wrap items-center gap-1 sm:gap-2">
             {navItems.map((item) => {
               const active = activeView === item.id;
-              const isLockedExcel = item.id === 'excel' && !state.excelUnlocked;
+              const isLockedExcel = !isAdmin && item.id === 'excel' && !state.excelUnlocked;
               return (
                 <button
                   key={item.id}
@@ -97,22 +157,41 @@ export function App() {
               );
             })}
 
-            <button
-              type="button"
-              onClick={() => setFacilitatorOpen(true)}
-              className={`ml-1 inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                facilitatorPin
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                  : 'border-[#D9DEE5] bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200/70'
-              }`}
-            >
-              <Shield className="h-3.5 w-3.5 text-[#0077C8]" />
-              {facilitatorPin ? 'Facilitator Active' : 'Facilitator'}
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setFacilitatorOpen(true)}
+                className="ml-1 inline-flex items-center gap-1.5 rounded border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer"
+              >
+                <Shield className="h-3.5 w-3.5 text-emerald-700" />
+                Admin Controls
+              </button>
+            )}
+
+            <div className="ml-2 flex items-center gap-2 border-l border-[#D9DEE5] pl-3">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#171717]">
+                <User className="h-3.5 w-3.5 text-[#0077C8]" />
+                {auth.username}
+                {isAdmin && (
+                  <span className="rounded bg-[#F36F21]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#F36F21]">
+                    Admin
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Sign Out"
+                className="inline-flex items-center gap-1 rounded border border-[#D9DEE5] bg-white px-2.5 py-1 text-xs font-medium text-neutral-600 hover:bg-[#F2F4F7] hover:text-[#171717] cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign Out
+              </button>
+            </div>
           </nav>
 
           {/* Far Right: Event Branding */}
-          <div className="hidden md:flex items-center gap-2 border-l border-[#D9DEE5] pl-4 text-right">
+          <div className="hidden xl:flex items-center gap-2 border-l border-[#D9DEE5] pl-4 text-right">
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-[#0077C8]">
                 UiPath Community AJIET
@@ -130,6 +209,7 @@ export function App() {
         {activeView === 'home' && (
           <HomeDashboard
             arena={state}
+            isAdmin={isAdmin}
             onSelectChallenge={(id) => setActiveView(id)}
             onOpenFacilitator={() => setFacilitatorOpen(true)}
           />
@@ -138,6 +218,8 @@ export function App() {
         {activeView === 'pdf' && (
           <PdfChallengeView
             round={state.pdf}
+            isAdmin={isAdmin}
+            defaultParticipantName={isAdmin ? '' : auth.username}
             facilitatorPin={facilitatorPin}
             onBack={() => setActiveView('home')}
             onStartManual={() => startManual('pdf')}
@@ -154,9 +236,10 @@ export function App() {
           />
         )}
 
-        {activeView === 'excel' && (
+        {activeView === 'excel' && (isAdmin || state.excelUnlocked) && (
           <ExcelChallengeView
             round={state.excel}
+            isAdmin={isAdmin}
             facilitatorPin={facilitatorPin}
             onBack={() => setActiveView('home')}
             onStartManual={() => startManual('excel')}
@@ -173,7 +256,7 @@ export function App() {
           />
         )}
 
-        {activeView === 'results' && (
+        {activeView === 'results' && isAdmin && (
           <ResultsOverview
             arena={state}
             onOpenChallenge={(id) => setActiveView(id)}
@@ -186,24 +269,26 @@ export function App() {
         <span className="font-semibold text-[#0077C8]">UiPath Community AJIET</span>
       </footer>
 
-      <FacilitatorPanel
-        isOpen={facilitatorOpen}
-        onClose={() => setFacilitatorOpen(false)}
-        pin={facilitatorPin}
-        onUnlockPin={setFacilitatorPin}
-        onLockPin={() => setFacilitatorPin(null)}
-        pdfRound={state.pdf}
-        excelRound={state.excel}
-        excelUnlocked={state.excelUnlocked}
-        onToggleExcelUnlocked={toggleExcelUnlocked}
-        onSelectChallenge={(id) => setActiveView(id)}
-        onStartManual={startManual}
-        onPauseManual={pauseManual}
-        onResumeManual={resumeManual}
-        onEndManual={endManualRound}
-        onOverrideWinner={handleOverrideWinner}
-        onResetChallenge={resetChallenge}
-      />
+      {isAdmin && (
+        <FacilitatorPanel
+          isOpen={facilitatorOpen}
+          onClose={() => setFacilitatorOpen(false)}
+          pin={facilitatorPin}
+          onUnlockPin={setFacilitatorPin}
+          onLockPin={() => setFacilitatorPin(null)}
+          pdfRound={state.pdf}
+          excelRound={state.excel}
+          excelUnlocked={state.excelUnlocked}
+          onToggleExcelUnlocked={toggleExcelUnlocked}
+          onSelectChallenge={(id) => setActiveView(id)}
+          onStartManual={startManual}
+          onPauseManual={pauseManual}
+          onResumeManual={resumeManual}
+          onEndManual={endManualRound}
+          onOverrideWinner={handleOverrideWinner}
+          onResetChallenge={resetChallenge}
+        />
+      )}
     </div>
   );
 }

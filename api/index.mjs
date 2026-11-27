@@ -2,6 +2,8 @@ import express from 'express';
 
 const app = express();
 const FACILITATOR_PIN = process.env.FACILITATOR_PIN || '2026';
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'ARJUN_SDC';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'ADMIN@123';
 
 app.use(express.json({ limit: '2mb' }));
 
@@ -49,6 +51,29 @@ function isValidPin(pin) {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'rpa-challenge-arena' });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const { username, password } = req.body || {};
+  const u = String(username || '').trim();
+  const p = String(password || '');
+
+  if (!u || !p) {
+    return res.status(400).json({ error: 'Username and password are required.' });
+  }
+
+  if (u === ADMIN_USERNAME && p === ADMIN_PASSWORD) {
+    return res.json({
+      role: 'admin',
+      username: u,
+      adminToken: FACILITATOR_PIN,
+    });
+  }
+
+  return res.json({
+    role: 'competitor',
+    username: u,
+  });
 });
 
 app.get('/api/challenge/state', (_req, res) => {

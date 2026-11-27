@@ -5,12 +5,14 @@ import { ChallengeCard } from './ChallengeCard';
 
 interface HomeDashboardProps {
   arena: ArenaPersistedState;
+  isAdmin: boolean;
   onSelectChallenge: (id: ChallengeId) => void;
   onOpenFacilitator: () => void;
 }
 
 export function HomeDashboard({
   arena,
+  isAdmin,
   onSelectChallenge,
   onOpenFacilitator,
 }: HomeDashboardProps) {
@@ -82,27 +84,29 @@ export function HomeDashboard({
       </section>
 
       {/* Facilitator-Only Control Area */}
-      <section className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="rounded border border-[#D9DEE5] bg-white p-2.5 text-[#0077C8]">
-            <Shield className="h-5 w-5" />
+      {isAdmin && (
+        <section className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="rounded border border-[#D9DEE5] bg-white p-2.5 text-[#0077C8]">
+              <Shield className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-[#171717]">Facilitator Control Area</h3>
+              <p className="text-xs sm:text-sm text-neutral-600">
+                Start or pause manual rounds, unlock PDF passwords for automation, reveal answer keys after completion, or reset challenges.
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-base font-bold text-[#171717]">Facilitator Control Area</h3>
-            <p className="text-xs sm:text-sm text-neutral-600">
-              Start or pause manual rounds, unlock PDF passwords for automation, reveal answer keys after completion, or reset challenges.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenFacilitator}
-          className="inline-flex items-center gap-2 rounded border border-[#0077C8] bg-white px-4 py-2.5 text-sm font-semibold text-[#0077C8] hover:bg-[#0077C8] hover:text-white transition-colors cursor-pointer"
-        >
-          <Shield className="h-4 w-4" />
-          Open Facilitator Controls
-        </button>
-      </section>
+          <button
+            type="button"
+            onClick={onOpenFacilitator}
+            className="inline-flex items-center gap-2 rounded border border-[#0077C8] bg-white px-4 py-2.5 text-sm font-semibold text-[#0077C8] hover:bg-[#0077C8] hover:text-white transition-colors cursor-pointer"
+          >
+            <Shield className="h-4 w-4" />
+            Open Facilitator Controls
+          </button>
+        </section>
+      )}
     </div>
   );
 }

@@ -35,6 +35,7 @@ import { ResultTable, type TableColumn } from './ResultTable';
 
 interface ExcelChallengeViewProps {
   round: ChallengeRoundState;
+  isAdmin: boolean;
   facilitatorPin: string | null;
   onBack: () => void;
   onStartManual: () => void;
@@ -80,6 +81,7 @@ function parseRowNumbersInput(raw: string): number[] {
 
 export function ExcelChallengeView({
   round,
+  isAdmin,
   facilitatorPin,
   onBack,
   onStartManual,
@@ -309,47 +311,49 @@ export function ExcelChallengeView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={async () => {
-              if (!facilitatorPin) {
-                onOpenFacilitator();
-                return;
-              }
-              await onResetChallenge(facilitatorPin);
-              setAutoProgress(null);
-              setSubmitFeedback(null);
-              setParticipantName('');
-              setRowsInput('');
-              setNotesInput('');
-            }}
-            title={facilitatorPin ? 'Reset Excel Challenge' : 'Unlock Facilitator to Reset'}
-            className="inline-flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Challenge
-          </button>
-          <button
-            type="button"
-            onClick={() => setPresentationMode((v) => !v)}
-            className={`inline-flex items-center gap-2 rounded border px-3.5 py-2 text-sm font-semibold transition-colors cursor-pointer ${
-              presentationMode
-                ? 'border-[#F36F21] bg-[#F36F21] text-white'
-                : 'border-[#D9DEE5] bg-white text-[#171717] hover:bg-[#F2F4F7]'
-            }`}
-          >
-            {presentationMode ? 'Exit Projector View' : 'Projector View'}
-          </button>
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            title="Toggle Fullscreen"
-            className="inline-flex items-center gap-1.5 rounded border border-[#D9DEE5] bg-white px-3 py-2 text-sm text-[#171717] hover:bg-[#F2F4F7] transition-colors cursor-pointer"
-          >
-            {presentationMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </button>
-        </div>
+        {isAdmin && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                if (!facilitatorPin) {
+                  onOpenFacilitator();
+                  return;
+                }
+                await onResetChallenge(facilitatorPin);
+                setAutoProgress(null);
+                setSubmitFeedback(null);
+                setParticipantName('');
+                setRowsInput('');
+                setNotesInput('');
+              }}
+              title={facilitatorPin ? 'Reset Excel Challenge' : 'Unlock Facilitator to Reset'}
+              className="inline-flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset Challenge
+            </button>
+            <button
+              type="button"
+              onClick={() => setPresentationMode((v) => !v)}
+              className={`inline-flex items-center gap-2 rounded border px-3.5 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+                presentationMode
+                  ? 'border-[#F36F21] bg-[#F36F21] text-white'
+                  : 'border-[#D9DEE5] bg-white text-[#171717] hover:bg-[#F2F4F7]'
+              }`}
+            >
+              {presentationMode ? 'Exit Projector View' : 'Projector View'}
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title="Toggle Fullscreen"
+              className="inline-flex items-center gap-1.5 rounded border border-[#D9DEE5] bg-white px-3 py-2 text-sm text-[#171717] hover:bg-[#F2F4F7] transition-colors cursor-pointer"
+            >
+              {presentationMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+          </div>
+        )}
       </div>
 
       {presentationMode && (
@@ -387,42 +391,44 @@ export function ExcelChallengeView({
         </div>
       )}
 
-      {/* Stage Navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-[#D9DEE5] pb-3">
-        <button
-          type="button"
-          onClick={() => setActiveTab('manual')}
-          className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
-            activeTab === 'manual'
-              ? 'bg-[#0077C8] text-white'
-              : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
-          }`}
-        >
-          Stage 1: Human Challenge
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('automation')}
-          className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
-            activeTab === 'automation'
-              ? 'bg-[#F36F21] text-white'
-              : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
-          }`}
-        >
-          Stage 2: Automation Demo
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('comparison')}
-          className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
-            activeTab === 'comparison'
-              ? 'bg-[#0077C8] text-white'
-              : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
-          }`}
-        >
-          Stage 3: Human vs Automation
-        </button>
-      </div>
+      {/* Stage Navigation Tabs (Admin only) */}
+      {isAdmin && (
+        <div className="flex flex-wrap gap-2 border-b border-[#D9DEE5] pb-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab('manual')}
+            className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+              activeTab === 'manual'
+                ? 'bg-[#0077C8] text-white'
+                : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
+            }`}
+          >
+            Stage 1: Human Challenge
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('automation')}
+            className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+              activeTab === 'automation'
+                ? 'bg-[#F36F21] text-white'
+                : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
+            }`}
+          >
+            Stage 2: Automation Demo
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('comparison')}
+            className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+              activeTab === 'comparison'
+                ? 'bg-[#0077C8] text-white'
+                : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
+            }`}
+          >
+            Stage 3: Human vs Automation
+          </button>
+        </div>
+      )}
 
       {/* STAGE 1: MANUAL */}
       {activeTab === 'manual' && (
@@ -432,10 +438,10 @@ export function ExcelChallengeView({
               label="Manual Challenge Timer"
               timer={round.manualTimer}
               size={presentationMode ? 'projector' : 'lg'}
-              onStart={onStartManual}
-              onPause={onPauseManual}
-              onResume={onResumeManual}
-              onFinish={onEndManual}
+              onStart={isAdmin ? onStartManual : undefined}
+              onPause={isAdmin ? onPauseManual : undefined}
+              onResume={isAdmin ? onResumeManual : undefined}
+              onFinish={isAdmin ? onEndManual : undefined}
               controlsDisabled={Boolean(round.winner)}
             />
 
@@ -479,7 +485,18 @@ export function ExcelChallengeView({
               projectorMode={presentationMode}
             />
 
-            {!isManualLocked && (
+            {!isAdmin && !isManualLocked && (
+              <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-6 space-y-2">
+                <h3 className="text-base font-bold text-[#171717]">
+                  Facilitator-Verified Challenge
+                </h3>
+                <p className="text-sm text-neutral-700 leading-relaxed">
+                  No online submission is required for <strong>Excel Data Detective</strong>. Download the workbook, inspect the 150 student records, and present your findings directly to the facilitator for verification.
+                </p>
+              </div>
+            )}
+
+            {isAdmin && !isManualLocked && (
               <form
                 onSubmit={handleManualSubmit}
                 className="rounded border border-[#D9DEE5] bg-white p-5 sm:p-6 space-y-4"

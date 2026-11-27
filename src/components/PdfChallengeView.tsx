@@ -42,6 +42,8 @@ import { ResultTable, type TableColumn } from './ResultTable';
 
 interface PdfChallengeViewProps {
   round: ChallengeRoundState;
+  isAdmin: boolean;
+  defaultParticipantName?: string;
   facilitatorPin: string | null;
   onBack: () => void;
   onStartManual: () => void;
@@ -72,6 +74,8 @@ function triggerDownload(blob: Blob, filename: string) {
 
 export function PdfChallengeView({
   round,
+  isAdmin,
+  defaultParticipantName = '',
   facilitatorPin,
   onBack,
   onStartManual,
@@ -89,7 +93,7 @@ export function PdfChallengeView({
   const [activeTab, setActiveTab] = useState<TabMode>('manual');
   const [presentationMode, setPresentationMode] = useState(false);
 
-  const [participantName, setParticipantName] = useState('');
+  const [participantName, setParticipantName] = useState(defaultParticipantName);
   const [filenameInputs, setFilenameInputs] = useState<string[]>(Array(7).fill(''));
   const [submitFeedback, setSubmitFeedback] = useState<{
     type: 'success' | 'error' | 'info';
@@ -344,46 +348,48 @@ export function PdfChallengeView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={async () => {
-              if (!facilitatorPin) {
-                onOpenFacilitator();
-                return;
-              }
-              await onResetChallenge(facilitatorPin);
-              setAutoProgress(null);
-              setSubmitFeedback(null);
-              setParticipantName('');
-              setFilenameInputs(Array(7).fill(''));
-            }}
-            title={facilitatorPin ? 'Reset PDF Challenge' : 'Unlock Facilitator to Reset'}
-            className="inline-flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Challenge
-          </button>
-          <button
-            type="button"
-            onClick={() => setPresentationMode((v) => !v)}
-            className={`inline-flex items-center gap-2 rounded border px-3.5 py-2 text-sm font-semibold transition-colors cursor-pointer ${
-              presentationMode
-                ? 'border-[#F36F21] bg-[#F36F21] text-white'
-                : 'border-[#D9DEE5] bg-white text-[#171717] hover:bg-[#F2F4F7]'
-            }`}
-          >
-            {presentationMode ? 'Exit Projector View' : 'Projector View'}
-          </button>
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            title="Toggle Fullscreen"
-            className="inline-flex items-center gap-1.5 rounded border border-[#D9DEE5] bg-white px-3 py-2 text-sm text-[#171717] hover:bg-[#F2F4F7] transition-colors cursor-pointer"
-          >
-            {presentationMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </button>
-        </div>
+        {isAdmin && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                if (!facilitatorPin) {
+                  onOpenFacilitator();
+                  return;
+                }
+                await onResetChallenge(facilitatorPin);
+                setAutoProgress(null);
+                setSubmitFeedback(null);
+                setParticipantName(defaultParticipantName);
+                setFilenameInputs(Array(7).fill(''));
+              }}
+              title={facilitatorPin ? 'Reset PDF Challenge' : 'Unlock Facilitator to Reset'}
+              className="inline-flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset Challenge
+            </button>
+            <button
+              type="button"
+              onClick={() => setPresentationMode((v) => !v)}
+              className={`inline-flex items-center gap-2 rounded border px-3.5 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+                presentationMode
+                  ? 'border-[#F36F21] bg-[#F36F21] text-white'
+                  : 'border-[#D9DEE5] bg-white text-[#171717] hover:bg-[#F2F4F7]'
+              }`}
+            >
+              {presentationMode ? 'Exit Projector View' : 'Projector View'}
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title="Toggle Fullscreen"
+              className="inline-flex items-center gap-1.5 rounded border border-[#D9DEE5] bg-white px-3 py-2 text-sm text-[#171717] hover:bg-[#F2F4F7] transition-colors cursor-pointer"
+            >
+              {presentationMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Presentation Mode Stage Bar */}
@@ -422,42 +428,44 @@ export function PdfChallengeView({
         </div>
       )}
 
-      {/* Stage Navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-[#D9DEE5] pb-3">
-        <button
-          type="button"
-          onClick={() => setActiveTab('manual')}
-          className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
-            activeTab === 'manual'
-              ? 'bg-[#0077C8] text-white'
-              : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
-          }`}
-        >
-          Stage 1: Human Challenge
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('automation')}
-          className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
-            activeTab === 'automation'
-              ? 'bg-[#F36F21] text-white'
-              : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
-          }`}
-        >
-          Stage 2: Automation Demo
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('comparison')}
-          className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
-            activeTab === 'comparison'
-              ? 'bg-[#0077C8] text-white'
-              : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
-          }`}
-        >
-          Stage 3: Human vs Automation
-        </button>
-      </div>
+      {/* Stage Navigation Tabs (Admin only) */}
+      {isAdmin && (
+        <div className="flex flex-wrap gap-2 border-b border-[#D9DEE5] pb-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab('manual')}
+            className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+              activeTab === 'manual'
+                ? 'bg-[#0077C8] text-white'
+                : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
+            }`}
+          >
+            Stage 1: Human Challenge
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('automation')}
+            className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+              activeTab === 'automation'
+                ? 'bg-[#F36F21] text-white'
+                : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
+            }`}
+          >
+            Stage 2: Automation Demo
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('comparison')}
+            className={`rounded px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+              activeTab === 'comparison'
+                ? 'bg-[#0077C8] text-white'
+                : 'bg-[#F2F4F7] text-[#171717] hover:bg-neutral-200'
+            }`}
+          >
+            Stage 3: Human vs Automation
+          </button>
+        </div>
+      )}
 
       {/* STAGE 1: MANUAL CHALLENGE */}
       {activeTab === 'manual' && (
@@ -467,10 +475,10 @@ export function PdfChallengeView({
               label="Manual Challenge Timer"
               timer={round.manualTimer}
               size={presentationMode ? 'projector' : 'lg'}
-              onStart={onStartManual}
-              onPause={onPauseManual}
-              onResume={onResumeManual}
-              onFinish={onEndManual}
+              onStart={isAdmin ? onStartManual : undefined}
+              onPause={isAdmin ? onPauseManual : undefined}
+              onResume={isAdmin ? onResumeManual : undefined}
+              onFinish={isAdmin ? onEndManual : undefined}
               controlsDisabled={Boolean(round.winner)}
             />
 
@@ -538,9 +546,12 @@ export function PdfChallengeView({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-2">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1">
                     7 Suspected Matching PDF Filenames
                   </label>
+                  <p className="text-xs text-neutral-600 mb-2.5">
+                    <strong>Example:</strong> Enter the full filename including the <code className="font-mono text-[#0077C8] font-semibold">.pdf</code> extension (e.g., <code className="font-mono text-[#171717] font-semibold">File_04.pdf</code>, <code className="font-mono text-[#171717] font-semibold">File_13.pdf</code>, <code className="font-mono text-[#171717] font-semibold">File_22.pdf</code>).
+                  </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {filenameInputs.map((val, idx) => (
                       <input
@@ -570,13 +581,13 @@ export function PdfChallengeView({
 
                 <button
                   type="submit"
-                  disabled={isSubmitting || round.manualTimer.status === 'idle'}
+                  disabled={isSubmitting || (isAdmin && round.manualTimer.status === 'idle')}
                   className="inline-flex items-center gap-2 rounded bg-[#0077C8] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0062A6] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <Send className="h-4 w-4" />
                   {isSubmitting ? 'Validating...' : 'Submit Answers'}
                 </button>
-                {round.manualTimer.status === 'idle' && (
+                {isAdmin && round.manualTimer.status === 'idle' && (
                   <p className="text-xs font-medium text-[#F36F21]">
                     Start the manual timer before accepting participant submissions.
                   </p>

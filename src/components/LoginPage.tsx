@@ -1,0 +1,118 @@
+import { useState } from 'react';
+import { LogIn, ShieldCheck, User } from 'lucide-react';
+import { loginUser, type LoginResponse } from '../services/api';
+
+interface LoginPageProps {
+  onLoginSuccess: (session: LoginResponse) => void;
+}
+
+export function LoginPage({ onLoginSuccess }: LoginPageProps) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!username.trim() || !password) {
+      setError('Please enter both username and password.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const session = await loginUser(username.trim(), password);
+      onLoginSuccess(session);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F2F4F7] flex flex-col justify-center items-center px-4 py-10">
+      <div className="w-full max-w-md rounded border border-[#D9DEE5] bg-white p-7 sm:p-8 shadow-sm">
+        {/* Header Branding */}
+        <div className="border-b border-[#D9DEE5] pb-5 text-center">
+          <div className="inline-flex items-center gap-2 rounded border border-[#F36F21]/40 bg-[#F36F21]/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#F36F21]">
+            UiPath Community AJIET
+          </div>
+          <h1 className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#171717]">
+            RPA CHALLENGE ARENA
+          </h1>
+          <p className="mt-1 text-sm font-semibold text-[#0077C8]">
+            Think Fast. Work Smart. Let Automation Win.
+          </p>
+        </div>
+
+        {/* Login Form */}
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <div>
+            <label
+              htmlFor="login-username"
+              className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5"
+            >
+              Username / Participant Name
+            </label>
+            <div className="relative">
+              <User className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+              <input
+                id="login-username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Enter your name or USN"
+                autoComplete="username"
+                autoFocus
+                className="w-full rounded border border-[#D9DEE5] bg-white pl-9 pr-4 py-2.5 text-sm text-[#171717] placeholder:text-neutral-400 focus:border-[#0077C8] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5"
+            >
+              Password
+            </label>
+            <input
+              id="login-password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter password"
+              autoComplete="current-password"
+              className="w-full rounded border border-[#D9DEE5] bg-white px-4 py-2.5 text-sm text-[#171717] placeholder:text-neutral-400 focus:border-[#0077C8] focus:outline-none"
+            />
+          </div>
+
+          {error && (
+            <div className="rounded border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full inline-flex items-center justify-center gap-2 rounded bg-[#0077C8] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0062A6] disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <LogIn className="h-4 w-4" />
+            {loading ? 'Signing in...' : 'Enter Arena'}
+          </button>
+        </form>
+
+        <div className="mt-5 rounded border border-[#D9DEE5] bg-[#F2F4F7] p-3.5 text-xs text-neutral-600 flex items-start gap-2.5">
+          <ShieldCheck className="h-4 w-4 text-[#0077C8] shrink-0 mt-0.5" />
+          <span>
+            Participants can sign in with their name/USN and any password to access challenges and download files.
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
