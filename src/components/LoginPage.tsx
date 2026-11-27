@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Lock, LogIn, ShieldCheck, User } from 'lucide-react';
+import { Lock, LogIn, ShieldCheck, User } from 'lucide-react';
 import { loginUser, type LoginResponse } from '../services/api';
 
 interface LoginPageProps {
@@ -9,7 +9,6 @@ interface LoginPageProps {
 export function LoginPage({ onLoginSuccess }: LoginPageProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [needsAdminPassword, setNeedsAdminPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -17,26 +16,14 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
     e.preventDefault();
     setError(null);
 
-    const trimmed = username.trim();
-    if (!trimmed) {
-      setError('Please enter your name or USN.');
-      return;
-    }
-
-    // If username is ARJUN_SDC and password step isn't shown yet, reveal password input
-    if (trimmed === 'ARJUN_SDC' && !needsAdminPassword) {
-      setNeedsAdminPassword(true);
-      return;
-    }
-
-    if (trimmed === 'ARJUN_SDC' && !password) {
-      setError('Please enter the admin password.');
+    if (!username.trim() || !password.trim()) {
+      setError('Please enter your Name and your USN (password).');
       return;
     }
 
     setLoading(true);
     try {
-      const session = await loginUser(trimmed, trimmed === 'ARJUN_SDC' ? password : '');
+      const session = await loginUser(username.trim(), password.trim());
       onLoginSuccess(session);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
@@ -68,7 +55,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
               htmlFor="login-username"
               className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5"
             >
-              Participant Name / USN
+              Name / Username
             </label>
             <div className="relative">
               <User className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
@@ -76,15 +63,8 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
                 id="login-username"
                 type="text"
                 value={username}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setUsername(val);
-                  if (val.trim() !== 'ARJUN_SDC' && needsAdminPassword) {
-                    setNeedsAdminPassword(false);
-                    setPassword('');
-                  }
-                }}
-                placeholder="Enter your name or USN"
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Enter your full name"
                 autoComplete="username"
                 autoFocus
                 className="w-full rounded border border-[#D9DEE5] bg-white pl-9 pr-4 py-2.5 text-sm text-[#171717] placeholder:text-neutral-400 focus:border-[#0077C8] focus:outline-none"
@@ -92,29 +72,26 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
             </div>
           </div>
 
-          {needsAdminPassword && (
-            <div>
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5"
-              >
-                Admin Password
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#F36F21]" />
-                <input
-                  id="login-password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter admin password"
-                  autoComplete="current-password"
-                  autoFocus
-                  className="w-full rounded border border-[#D9DEE5] bg-white pl-9 pr-4 py-2.5 text-sm text-[#171717] placeholder:text-neutral-400 focus:border-[#0077C8] focus:outline-none"
-                />
-              </div>
+          <div>
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5"
+            >
+              Password (Your USN)
+            </label>
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+              <input
+                id="login-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="e.g., 4JK23CS014"
+                autoComplete="current-password"
+                className="w-full rounded border border-[#D9DEE5] bg-white pl-9 pr-4 py-2.5 text-sm text-[#171717] placeholder:text-neutral-400 focus:border-[#0077C8] focus:outline-none"
+              />
             </div>
-          )}
+          </div>
 
           {error && (
             <div className="rounded border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
@@ -127,24 +104,15 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
             disabled={loading}
             className="w-full inline-flex items-center justify-center gap-2 rounded bg-[#0077C8] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0062A6] disabled:opacity-50 transition-colors cursor-pointer"
           >
-            {needsAdminPassword ? (
-              <>
-                <LogIn className="h-4 w-4" />
-                {loading ? 'Verifying...' : 'Sign In as Admin'}
-              </>
-            ) : (
-              <>
-                <ArrowRight className="h-4 w-4" />
-                {loading ? 'Entering Arena...' : 'Continue'}
-              </>
-            )}
+            <LogIn className="h-4 w-4" />
+            {loading ? 'Signing in...' : 'Enter Arena'}
           </button>
         </form>
 
         <div className="mt-5 rounded border border-[#D9DEE5] bg-[#F2F4F7] p-3.5 text-xs text-neutral-600 flex items-start gap-2.5">
           <ShieldCheck className="h-4 w-4 text-[#0077C8] shrink-0 mt-0.5" />
           <span>
-            Enter your name or USN to jump straight into the challenges — no password required for participants.
+            Participants: enter your <strong>Name</strong> as Username and your <strong>USN</strong> (e.g., <code className="font-mono text-[#171717]">4JK23CS014</code>) as Password.
           </span>
         </div>
       </div>

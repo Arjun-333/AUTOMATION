@@ -56,19 +56,18 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'rpa-challenge-arena' });
 });
 
+const COMPETITOR_USN_REGEX = /^[1-4][A-Za-z]{2}\d{2}[A-Za-z]{2,3}\d{3}$/;
+
 app.post('/api/auth/login', (req, res) => {
   const { username, password } = req.body || {};
   const u = String(username || '').trim();
-  const p = String(password || '');
+  const p = String(password || '').trim();
 
-  if (!u) {
-    return res.status(400).json({ error: 'Username or participant name is required.' });
+  if (!u || !p) {
+    return res.status(400).json({ error: 'Name and USN (or admin password) are required.' });
   }
 
   if (u === ADMIN_USERNAME) {
-    if (!p) {
-      return res.status(401).json({ error: 'Admin password is required.' });
-    }
     if (p !== ADMIN_PASSWORD) {
       return res.status(401).json({ error: 'Incorrect admin password.' });
     }
@@ -79,9 +78,15 @@ app.post('/api/auth/login', (req, res) => {
     });
   }
 
+  if (!COMPETITOR_USN_REGEX.test(p)) {
+    return res.status(400).json({
+      error: 'Participants must enter a valid USN as the password (e.g., 4JK23CS014).',
+    });
+  }
+
   return res.json({
     role: 'competitor',
-    username: u,
+    username: `${u} (${p.toUpperCase()})`,
   });
 });
 
