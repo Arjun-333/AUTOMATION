@@ -32,7 +32,7 @@ import {
   runPdfAutomationEngine,
   type PdfInputFile,
 } from '../engines/pdfEngine';
-import { fetchPdfPasswords, submitPdfAnswers } from '../services/api';
+import { fetchPdfPasswords, submitPdfAnswers, downloadChallengeAsset } from '../services/api';
 import { Stopwatch } from './Stopwatch';
 import { ProgressBar } from './ProgressBar';
 import { FirstChallengerWins } from './FirstChallengerWins';
@@ -100,6 +100,7 @@ export function PdfChallengeView({
   const [isRunningAuto, setIsRunningAuto] = useState(false);
   const [autoProgress, setAutoProgress] = useState<PdfAutomationProgress | null>(null);
   const [autoError, setAutoError] = useState<string | null>(null);
+  const [downloadMsg, setDownloadMsg] = useState<string | null>(null);
 
   const isManualLocked = Boolean(round.winner) || round.manualTimer.status === 'finished';
 
@@ -456,11 +457,31 @@ export function PdfChallengeView({
                 Challenge Instructions
               </h3>
               <ul className="space-y-2 text-sm text-[#171717] list-disc pl-5">
-                <li>Open the distributed <code className="font-mono text-[#0077C8]">67_PDF_Mystery_Challenge.zip</code> archive.</li>
+                <li>Download and open <code className="font-mono text-[#0077C8]">67_PDF_Mystery_Challenge.zip</code>.</li>
                 <li>Inspect all 67 PDF documents (5 are password-protected).</li>
                 <li>Identify the exact <strong>7 PDFs</strong> containing at least one numerical digit (0–9).</li>
                 <li>First participant to submit all 7 correct filenames wins and stops the clock.</li>
               </ul>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setDownloadMsg(null);
+                    const res = await downloadChallengeAsset(
+                      '/challenges/67_PDF_Mystery_Challenge.zip',
+                      '67_PDF_Mystery_Challenge.zip'
+                    );
+                    if (!res.ok && res.error) setDownloadMsg(res.error);
+                  }}
+                  className="inline-flex items-center gap-2 rounded bg-[#0077C8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0062A6] transition-colors cursor-pointer"
+                >
+                  <Download className="h-4 w-4" />
+                  Download 67_PDF_Mystery_Challenge.zip
+                </button>
+                {downloadMsg && (
+                  <p className="mt-2 text-xs font-medium text-[#F36F21]">{downloadMsg}</p>
+                )}
+              </div>
             </div>
           </div>
 

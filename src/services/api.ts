@@ -106,3 +106,31 @@ export async function resetServerChallenge(
 ): Promise<void> {
   await postJson('/api/challenge/reset', { pin, challenge });
 }
+
+export async function downloadChallengeAsset(
+  url: string,
+  filename: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(url, { method: 'HEAD' });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || contentType.includes('text/html')) {
+      return {
+        ok: false,
+        error: `File "${filename}" is not yet hosted in public/challenges/. Place ${filename} inside public/challenges/ and redeploy.`,
+      };
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: `Unable to download ${filename}. Ensure it is placed in public/challenges/.`,
+    };
+  }
+}

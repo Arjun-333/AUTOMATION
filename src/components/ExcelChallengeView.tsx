@@ -25,7 +25,7 @@ import {
   generateExcelErrorReportBuffer,
   runExcelAutomationEngine,
 } from '../engines/excelEngine';
-import { registerExcelAnswerKey, submitExcelAnswers } from '../services/api';
+import { registerExcelAnswerKey, submitExcelAnswers, downloadChallengeAsset } from '../services/api';
 import { Stopwatch } from './Stopwatch';
 import { ProgressBar } from './ProgressBar';
 import { FirstChallengerWins } from './FirstChallengerWins';
@@ -107,6 +107,7 @@ export function ExcelChallengeView({
   const [isRunningAuto, setIsRunningAuto] = useState(false);
   const [autoProgress, setAutoProgress] = useState<ExcelAutomationProgress | null>(null);
   const [autoError, setAutoError] = useState<string | null>(null);
+  const [downloadMsg, setDownloadMsg] = useState<string | null>(null);
 
   const isManualLocked = Boolean(round.winner) || round.manualTimer.status === 'finished';
 
@@ -418,11 +419,31 @@ export function ExcelChallengeView({
                 Challenge Instructions
               </h3>
               <ul className="space-y-2 text-sm text-[#171717] list-disc pl-5">
-                <li>Open <code className="font-mono text-[#0077C8]">Excel_Data_Detective_Student_Records.xlsx</code>.</li>
+                <li>Download and open <code className="font-mono text-[#0077C8]">Excel_Data_Detective_Student_Records.xlsx</code>.</li>
                 <li>Audit all 150 rows in the <strong>Student Records</strong> sheet (rows 2–151).</li>
                 <li>Check blanks, USN format &amp; duplicates, marks (0–100), email format &amp; duplicates, 10-digit phone, valid/non-future DOB, and Age as of <strong>27 Nov 2026</strong>.</li>
                 <li>Do <strong>not</strong> flag Semester. First participant to submit all 30 erroneous row numbers wins.</li>
               </ul>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setDownloadMsg(null);
+                    const res = await downloadChallengeAsset(
+                      '/challenges/Excel_Data_Detective_Student_Records.xlsx',
+                      'Excel_Data_Detective_Student_Records.xlsx'
+                    );
+                    if (!res.ok && res.error) setDownloadMsg(res.error);
+                  }}
+                  className="inline-flex items-center gap-2 rounded bg-[#0077C8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0062A6] transition-colors cursor-pointer"
+                >
+                  <Download className="h-4 w-4" />
+                  Download Excel_Data_Detective_Student_Records.xlsx
+                </button>
+                {downloadMsg && (
+                  <p className="mt-2 text-xs font-medium text-[#F36F21]">{downloadMsg}</p>
+                )}
+              </div>
             </div>
           </div>
 
