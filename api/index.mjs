@@ -61,11 +61,17 @@ app.post('/api/auth/login', (req, res) => {
   const u = String(username || '').trim();
   const p = String(password || '');
 
-  if (!u || !p) {
-    return res.status(400).json({ error: 'Username and password are required.' });
+  if (!u) {
+    return res.status(400).json({ error: 'Username or participant name is required.' });
   }
 
-  if (u === ADMIN_USERNAME && p === ADMIN_PASSWORD) {
+  if (u === ADMIN_USERNAME) {
+    if (!p) {
+      return res.status(401).json({ error: 'Admin password is required.' });
+    }
+    if (p !== ADMIN_PASSWORD) {
+      return res.status(401).json({ error: 'Incorrect admin password.' });
+    }
     return res.json({
       role: 'admin',
       username: u,
