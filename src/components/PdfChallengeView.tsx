@@ -584,7 +584,7 @@ export function PdfChallengeView({
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5">
-                    Participant Name / ID
+                    Participant Name
                   </label>
                   <input
                     type="text"
