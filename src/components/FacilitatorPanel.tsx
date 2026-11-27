@@ -86,6 +86,13 @@ export function FacilitatorPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editPassword, setEditPassword] = useState('');
+  const [pendingImport, setPendingImport] = useState<{
+    filename: string;
+    headers: string[];
+    rows: Record<string, unknown>[];
+    nameCol: string;
+    usnCol: string;
+  } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -226,9 +233,17 @@ export function FacilitatorPanel({
       ]);
 
       if (!nameCol || !usnCol) {
-        throw new Error(
-          `Could not find Name and USN/Password columns. Found columns: ${keys.join(', ')}`
+        setPendingImport({
+          filename: file.name,
+          headers: keys,
+          rows,
+          nameCol: nameCol || keys[0] || '',
+          usnCol: usnCol || keys[1] || keys[0] || '',
+        });
+        setStatusMsg(
+          `Could not auto-detect both columns in ${file.name}. Please choose the Name and USN/Password columns below.`
         );
+        return;
       }
 
       const entries = rows
@@ -244,9 +259,39 @@ export function FacilitatorPanel({
 
       const res = await importParticipants(pin, entries);
       setParticipants(res.participants);
+      setPendingImport(null);
       setStatusMsg(
         `Imported from ${file.name}: ${res.added} added, ${res.updated} updated (Total: ${res.participants.length}).`
       );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Excel import failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmPendingImport = async () => {
+    if (!pendingImport || !pin) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const entries = pendingImport.rows
+        .map((r) => ({
+          name: String(r[pendingImport.nameCol] ?? '').trim(),
+          password: String(r[pendingImport.usnCol] ?? '').trim(),
+        }))
+        .filter((item) => item.name && item.password);
+
+      if (entries.length === 0) {
+        throw new Error('No valid Name + USN rows found with the selected columns.');
+      }
+
+      const res = await importParticipants(pin, entries);
+      setParticipants(res.participants);
+      setStatusMsg(
+        `Imported from ${pendingImport.filename}: ${res.added} added, ${res.updated} updated (Total: ${res.participants.length}).`
+      );
+      setPendingImport(null);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Excel import failed.');
     } finally {
@@ -616,6 +661,69 @@ export function FacilitatorPanel({
                   )}
                 </div>
               </div>
+
+              {pendingImport && (
+                <div className="rounded border border-[#F36F21]/50 bg-orange-50 p-3 space-y-2.5">
+                  <div className="text-xs font-bold text-[#F36F21]">
+                    Select Columns for {pendingImport.filename}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-neutral-700 mb-1">
+                        Name Column
+                      </label>
+                      <select
+                        value={pendingImport.nameCol}
+                        onChange={(e) =>
+                          setPendingImport((p) => (p ? { ...p, nameCol: e.target.value } : p))
+                        }
+                        className="w-full rounded border border-[#D9DEE5] bg-white px-2.5 py-1.5 text-xs text-[#171717]"
+                      >
+                        {pendingImport.headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-neutral-700 mb-1">
+                        USN / Password Column
+                      </label>
+                      <select
+                        value={pendingImport.usnCol}
+                        onChange={(e) =>
+                          setPendingImport((p) => (p ? { ...p, usnCol: e.target.value } : p))
+                        }
+                        className="w-full rounded border border-[#D9DEE5] bg-white px-2.5 py-1.5 text-xs text-[#171717]"
+                      >
+                        {pendingImport.headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleConfirmPendingImport}
+                      className="rounded bg-[#0077C8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0062A6] cursor-pointer"
+                    >
+                      Confirm &amp; Import
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingImport(null)}
+                      className="rounded border border-[#D9DEE5] bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-2">
                 <input
