@@ -244,7 +244,6 @@ export function App() {
           <ExcelChallengeView
             round={state.excel}
             isAdmin={isAdmin}
-            defaultParticipantName={isAdmin ? '' : auth.username}
             facilitatorPin={facilitatorPin}
             onBack={() => setActiveView('home')}
             onStartManual={() => startManual('excel')}

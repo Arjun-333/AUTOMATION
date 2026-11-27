@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
-  AlertCircle,
   ArrowLeft,
+  Award,
   Bot,
   CheckCircle2,
   Download,
@@ -10,8 +10,6 @@ import {
   Minimize2,
   Play,
   RotateCcw,
-  Send,
-  Trophy,
 } from 'lucide-react';
 import type {
   ChallengeRoundState,
@@ -29,11 +27,8 @@ import {
 } from '../engines/excelEngine';
 import {
   registerExcelAnswerKey,
-  submitExcelAnswers,
+  overrideChallengeWinner,
   downloadChallengeAsset,
-  fetchExcelLeaderboard,
-  finalizeExcelChallenge,
-  type PdfLeaderboardEntry,
 } from '../services/api';
 import { Stopwatch } from './Stopwatch';
 import { ProgressBar } from './ProgressBar';
@@ -73,25 +68,9 @@ function triggerDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-function parseRowNumbersInput(raw: string): number[] {
-  const tokens = raw
-    .split(/[\s,;]+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
-  const nums: number[] = [];
-  for (const t of tokens) {
-    const n = Number(t);
-    if (Number.isInteger(n) && n >= 2) {
-      nums.push(n);
-    }
-  }
-  return Array.from(new Set(nums)).sort((a, b) => a - b);
-}
-
 export function ExcelChallengeView({
   round,
   isAdmin,
-  defaultParticipantName = '',
   facilitatorPin,
   onBack,
   onStartManual,
@@ -109,14 +88,9 @@ export function ExcelChallengeView({
   const [activeTab, setActiveTab] = useState<TabMode>('manual');
   const [presentationMode, setPresentationMode] = useState(false);
 
-  const [participantName, setParticipantName] = useState(defaultParticipantName);
-  const [rowsInput, setRowsInput] = useState('');
-  const [notesInput, setNotesInput] = useState('');
-  const [submitFeedback, setSubmitFeedback] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [winnerNameInput, setWinnerNameInput] = useState('');
+  const [winnerMsg, setWinnerMsg] = useState<string | null>(null);
+  const [isRecordingWinner, setIsRecordingWinner] = useState(false);
 
   const [workbookBytes, setWorkbookBytes] = useState<Uint8Array | null>(null);
   const [workbookName, setWorkbookName] = useState<string>('');
@@ -125,117 +99,60 @@ export function ExcelChallengeView({
   const [autoProgress, setAutoProgress] = useState<ExcelAutomationProgress | null>(null);
   const [autoError, setAutoError] = useState<string | null>(null);
   const [downloadMsg, setDownloadMsg] = useState<string | null>(null);
-  const [leaderboard, setLeaderboard] = useState<PdfLeaderboardEntry[]>([]);
-  const [expectedCount, setExpectedCount] = useState(30);
 
   const THIRTY_MIN_MS = 30 * 60 * 1000;
 
-  // Poll Excel leaderboard every 5s
-  useEffect(() => {
-    let active = true;
-    const load = () => {
-      fetchExcelLeaderboard()
-        .then((d) => {
-          if (!active) return;
-          setLeaderboard(d.leaderboard);
-          setExpectedCount(d.expectedCount || 30);
-        })
-        .catch(() => {});
-    };
-    load();
-    const id = setInterval(load, 5000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, []);
-
-  // Automatic 30-minute fallback close if no perfect 30/30 submission has won
+  // Automatic 30-minute fallback close if nobody has won yet
   useEffect(() => {
     if (round.manualTimer.status !== 'running' || round.winner) return;
     const checkId = setInterval(() => {
       if (getElapsedMs(round.manualTimer) >= THIRTY_MIN_MS) {
         clearInterval(checkId);
         onEndManual();
-        finalizeExcelChallenge()
-          .then((res) => {
-            setLeaderboard(res.leaderboard);
-            if (res.winner) {
-              onRecordAttempt(
-                {
-                  id: `finalize-${Date.now()}`,
-                  participantName: res.winner.participantName,
-                  timestamp: res.winner.submissionTimestamp,
-                  elapsedMs: res.winner.completionDurationMs,
-                  correct: true,
-                  isWinner: true,
-                  submittedCount: 0,
-                },
-                res.winner
-              );
-            }
-          })
-          .catch(() => {});
       }
     }, 1000);
     return () => clearInterval(checkId);
-  }, [round.manualTimer, round.winner, onEndManual, onRecordAttempt]);
+  }, [round.manualTimer, round.winner, onEndManual]);
 
   const isManualLocked = Boolean(round.winner) || round.manualTimer.status === 'finished';
 
-  const handleManualSubmit = async (e: React.FormEvent) => {
+  const handleDeclarePaperWinner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (round.winner) return;
-
-    const name = participantName.trim();
+    if (!isAdmin || !facilitatorPin || round.winner) return;
+    const name = winnerNameInput.trim();
     if (!name) {
-      setSubmitFeedback({ type: 'error', text: 'Please enter the participant name or ID.' });
+      setWinnerMsg('Please enter the winning participant’s name.');
       return;
     }
 
-    const parsedRows = parseRowNumbersInput(rowsInput);
-    if (parsedRows.length === 0) {
-      setSubmitFeedback({
-        type: 'error',
-        text: 'Enter the identified Excel row numbers (e.g., 5, 12, 19, ... starting from row 2).',
-      });
-      return;
-    }
-
-    setIsSubmitting(true);
-    setSubmitFeedback(null);
+    setIsRecordingWinner(true);
+    setWinnerMsg(null);
     const elapsedMs = getElapsedMs(round.manualTimer);
 
     try {
-      const res = await submitExcelAnswers({
+      const res = await overrideChallengeWinner({
+        pin: facilitatorPin,
+        challenge: 'excel',
         participantName: name,
-        rows: parsedRows,
         elapsedMs,
       });
-
-      const attempt: SubmissionAttempt = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        participantName: name,
-        timestamp: new Date().toISOString(),
-        elapsedMs,
-        correct: res.correct,
-        isWinner: res.isWinner,
-        submittedCount: parsedRows.length,
-      };
-
-      onRecordAttempt(attempt, res.winner);
-      if (res.leaderboard) setLeaderboard(res.leaderboard);
-      setSubmitFeedback({
-        type: res.isWinner ? 'success' : 'error',
-        text: res.message,
-      });
+      onRecordAttempt(
+        {
+          id: `paper-winner-${Date.now()}`,
+          participantName: res.winner.participantName,
+          timestamp: res.winner.submissionTimestamp,
+          elapsedMs: res.winner.completionDurationMs,
+          correct: true,
+          isWinner: true,
+          submittedCount: 30,
+        },
+        res.winner
+      );
+      setWinnerNameInput('');
     } catch (err) {
-      setSubmitFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to validate submission.',
-      });
+      setWinnerMsg(err instanceof Error ? err.message : 'Failed to record winner.');
     } finally {
-      setIsSubmitting(false);
+      setIsRecordingWinner(false);
     }
   };
 
@@ -388,10 +305,8 @@ export function ExcelChallengeView({
                 }
                 await onResetChallenge(facilitatorPin);
                 setAutoProgress(null);
-                setSubmitFeedback(null);
-                setParticipantName('');
-                setRowsInput('');
-                setNotesInput('');
+                setWinnerMsg(null);
+                setWinnerNameInput('');
               }}
               title={facilitatorPin ? 'Reset Excel Challenge' : 'Unlock Facilitator to Reset'}
               className="inline-flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
@@ -517,9 +432,9 @@ export function ExcelChallengeView({
               </h3>
               <ul className="space-y-2 text-sm text-[#171717] list-disc pl-5">
                 <li>Download and open <code className="font-mono text-[#0077C8]">Excel_Data_Detective_Student_Records.xlsx</code>.</li>
-                <li>Audit all 150 rows in the <strong>Student Records</strong> sheet (rows 2–151).</li>
-                <li>Check blanks, USN format &amp; duplicates, marks (0–100), email format &amp; duplicates, 10-digit phone, valid/non-future DOB, and Age as of <strong>27 Nov 2026</strong>.</li>
-                <li>Do <strong>not</strong> flag Semester. First participant to identify all error records wins immediately (30:00 fallback).</li>
+                <li>Inspect all 150 rows in the <strong>Student Records</strong> sheet (rows 2–151) on your laptop.</li>
+                <li>Write the erroneous Excel row numbers and issues on your paper sheet.</li>
+                <li>First participant to submit all 30 correct error records on paper wins (30:00 fallback).</li>
               </ul>
               <div className="pt-2">
                 <button
@@ -551,142 +466,61 @@ export function ExcelChallengeView({
               projectorMode={presentationMode}
             />
 
-            {!isManualLocked && (
+            {!isManualLocked && !isAdmin && (
+              <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-6 space-y-2">
+                <h3 className="text-base font-bold text-[#171717]">
+                  Paper-Based Submission
+                </h3>
+                <p className="text-sm text-neutral-700 leading-relaxed">
+                  Download the Excel workbook, inspect the 150 student records, and write your identified error row numbers and issues on paper. Hand your paper to the facilitator when ready — the first verified 30/30 wins immediately (or highest score at 30:00).
+                </p>
+              </div>
+            )}
+
+            {!isManualLocked && isAdmin && (
               <form
-                onSubmit={handleManualSubmit}
+                onSubmit={handleDeclarePaperWinner}
                 className="rounded border border-[#D9DEE5] bg-white p-5 sm:p-6 space-y-4"
               >
                 <div className="flex items-center justify-between border-b border-[#D9DEE5] pb-3">
-                  <h3 className="text-base font-bold text-[#171717]">Submit Challenger Findings</h3>
+                  <h3 className="text-base font-bold text-[#171717]">
+                    Record Verified Paper Winner
+                  </h3>
                   <span className="text-xs font-semibold text-[#F36F21]">
-                    +1 pt per distinct error record (30:00 fallback)
+                    Stops timer &amp; locks winner
                   </span>
                 </div>
+                <p className="text-xs text-neutral-600">
+                  After verifying a participant’s paper sheet against your answer key (or selecting the highest scorer at 30:00), enter their name below to declare the winner.
+                </p>
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5">
-                    Participant Name
+                    Winning Participant Name
                   </label>
                   <input
                     type="text"
-                    value={participantName}
-                    onChange={(e) => setParticipantName(e.target.value)}
+                    value={winnerNameInput}
+                    onChange={(e) => setWinnerNameInput(e.target.value)}
                     placeholder="e.g., Sneha K (4JK23CS042)"
                     className="w-full rounded border border-[#D9DEE5] bg-white px-4 py-2.5 text-sm text-[#171717] placeholder:text-neutral-400 focus:border-[#0077C8] focus:outline-none"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5">
-                    Erroneous Excel Row Numbers (comma, space, or newline separated)
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={rowsInput}
-                    onChange={(e) => setRowsInput(e.target.value)}
-                    placeholder="e.g., 4, 9, 15, 22, 31, ..."
-                    className="w-full rounded border border-[#D9DEE5] bg-[#F2F4F7] px-4 py-2.5 text-sm font-mono text-[#171717] placeholder:text-neutral-400 focus:border-[#0077C8] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1.5">
-                    Suspected Reasons / Notes (Optional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={notesInput}
-                    onChange={(e) => setNotesInput(e.target.value)}
-                    placeholder="Optional notes on detected issues..."
-                    className="w-full rounded border border-[#D9DEE5] bg-[#F2F4F7] px-4 py-2 text-sm text-[#171717] placeholder:text-neutral-400 focus:border-[#0077C8] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                {submitFeedback && (
-                  <div
-                    className={`flex items-start gap-2.5 rounded border px-4 py-3 text-sm ${
-                      submitFeedback.type === 'success'
-                        ? 'border-emerald-400 bg-emerald-50 text-emerald-800'
-                        : 'border-rose-300 bg-rose-50 text-rose-800'
-                    }`}
-                  >
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>{submitFeedback.text}</span>
-                  </div>
+                {winnerMsg && (
+                  <p className="text-xs font-medium text-rose-700">{winnerMsg}</p>
                 )}
 
                 <button
                   type="submit"
-                  disabled={isSubmitting || (isAdmin && round.manualTimer.status === 'idle')}
-                  className="inline-flex items-center gap-2 rounded bg-[#0077C8] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0062A6] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  disabled={isRecordingWinner || !winnerNameInput.trim()}
+                  className="inline-flex items-center gap-2 rounded bg-[#F36F21] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#D95E16] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  <Send className="h-4 w-4" />
-                  {isSubmitting ? 'Validating...' : 'Submit Findings'}
+                  <Award className="h-4 w-4" />
+                  {isRecordingWinner ? 'Recording...' : 'Declare Winner & Stop Timer'}
                 </button>
-                {isAdmin && round.manualTimer.status === 'idle' && (
-                  <p className="text-xs font-medium text-[#F36F21]">
-                    Start the manual timer before accepting participant submissions.
-                  </p>
-                )}
               </form>
             )}
-
-            {/* Live Excel Data Detective Leaderboard */}
-            <div className="rounded border border-[#D9DEE5] bg-white p-5">
-              <div className="flex items-center justify-between border-b border-[#D9DEE5] pb-3 mb-3">
-                <h3 className="text-sm font-bold uppercase tracking-wider text-[#0077C8] flex items-center gap-2">
-                  <Trophy className="h-4 w-4 text-[#F36F21]" />
-                  Excel Challenge Leaderboard
-                </h3>
-                <span className="text-xs font-medium text-neutral-500">
-                  +1 pt per distinct error record (Target: {expectedCount})
-                </span>
-              </div>
-              {leaderboard.length === 0 ? (
-                <p className="text-xs text-neutral-500 py-3 text-center">
-                  No submissions yet. Submit your identified row numbers to appear on the leaderboard!
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className="bg-[#F2F4F7] text-xs uppercase text-neutral-600 border-b border-[#D9DEE5]">
-                      <tr>
-                        <th className="px-3 py-2 font-bold">Rank</th>
-                        <th className="px-3 py-2 font-bold">Participant</th>
-                        <th className="px-3 py-2 font-bold">Points</th>
-                        <th className="px-3 py-2 font-bold">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#D9DEE5]">
-                      {leaderboard.map((entry, idx) => (
-                        <tr key={entry.participantName} className="hover:bg-[#F2F4F7]/60">
-                          <td className="px-3 py-2 font-mono font-bold text-[#171717]">
-                            #{idx + 1}
-                          </td>
-                          <td className="px-3 py-2 font-semibold text-[#171717]">
-                            {entry.participantName}
-                          </td>
-                          <td className="px-3 py-2 font-mono font-bold text-[#0077C8]">
-                            {entry.points} / {expectedCount} pts
-                          </td>
-                          <td className="px-3 py-2">
-                            {entry.isWinner ? (
-                              <span className="rounded border border-emerald-400 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
-                                Winner
-                              </span>
-                            ) : (
-                              <span className="rounded border border-[#D9DEE5] bg-[#F2F4F7] px-2 py-0.5 text-xs font-medium text-neutral-600">
-                                Submitted
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
           </div>
         </div>
       )}
