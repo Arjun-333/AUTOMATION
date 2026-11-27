@@ -121,8 +121,9 @@ export async function runPdfAutomationEngine(
   const startPerf = getNow();
 
   const totalDiscovered = pdfFiles.length;
-  const rows: PdfScanResultRow[] = [];
+  const rows: PdfScanResultRow[] = new Array(totalDiscovered);
   const matchingFiles: string[] = [];
+  let processed = 0;
   let successfulExtractions = 0;
   let passwordProtectedProcessed = 0;
   let errorCount = 0;
@@ -133,21 +134,25 @@ export async function runPdfAutomationEngine(
     passwordLookup.set(getBasename(k).toLowerCase(), v);
   }
 
-  for (let i = 0; i < pdfFiles.length; i++) {
-    const file = pdfFiles[i];
-    const filename = file.filename;
+  onProgress?.({
+    totalDiscovered,
+    processed: 0,
+    remaining: totalDiscovered,
+    currentFilename: pdfFiles[0]?.filename ?? '—',
+    successfulExtractions: 0,
+    passwordProtectedProcessed: 0,
+    matchingCount: 0,
+    errorCount: 0,
+    operationMessage: `Starting parallel scan of ${totalDiscovered} PDFs...`,
+  });
 
-    onProgress?.({
-      totalDiscovered,
-      processed: i,
-      remaining: totalDiscovered - i,
-      currentFilename: filename,
-      successfulExtractions,
-      passwordProtectedProcessed,
-      matchingCount: matchingFiles.length,
-      errorCount,
-      operationMessage: `Processing ${filename} (${i + 1} / ${totalDiscovered})`,
-    });
+  // Process PDFs concurrently in a worker pool for fast real-time throughput
+  const CONCURRENCY = Math.min(8, Math.max(1, totalDiscovered));
+  let nextIndex = 0;
+
+  async function processOne(idx: number): Promise<void> {
+    const file = pdfFiles[idx];
+    const filename = file.filename;
 
     let passwordProtected = false;
     let extractedText = '';
@@ -195,20 +200,40 @@ export async function runPdfAutomationEngine(
       errorCount++;
     }
 
-    rows.push({
+    rows[idx] = {
       filename,
       extractionStatus,
       containsDigits,
       passwordProtected,
       errorDetails,
       extractedTextLength: extractedText.length,
-    });
+    };
 
-    // Yield to browser event loop periodically so live progress bar & timer render smoothly
-    if (typeof window !== 'undefined' && i % 4 === 3) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    processed++;
+    onProgress?.({
+      totalDiscovered,
+      processed,
+      remaining: totalDiscovered - processed,
+      currentFilename: filename,
+      successfulExtractions,
+      passwordProtectedProcessed,
+      matchingCount: matchingFiles.length,
+      errorCount,
+      operationMessage: `Processing ${filename} (${processed} / ${totalDiscovered})`,
+    });
+  }
+
+  async function worker(): Promise<void> {
+    while (nextIndex < totalDiscovered) {
+      const idx = nextIndex++;
+      await processOne(idx);
     }
   }
+
+  await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+
+  // Preserve natural filename order in matchingFiles
+  matchingFiles.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
   onProgress?.({
     totalDiscovered,

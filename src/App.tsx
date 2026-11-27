@@ -149,6 +149,7 @@ export function App() {
             onFinishAutomation={finishPdfAutomation}
             onFailAutomation={() => failAutomation('pdf')}
             onSetPresentationStage={(stage) => setPresentationStage('pdf', stage)}
+            onResetChallenge={(pin) => resetChallenge('pdf', pin)}
             onOpenFacilitator={() => setFacilitatorOpen(true)}
           />
         )}
@@ -167,6 +168,8 @@ export function App() {
             onFinishAutomation={finishExcelAutomation}
             onFailAutomation={() => failAutomation('excel')}
             onSetPresentationStage={(stage) => setPresentationStage('excel', stage)}
+            onResetChallenge={(pin) => resetChallenge('excel', pin)}
+            onOpenFacilitator={() => setFacilitatorOpen(true)}
           />
         )}
 

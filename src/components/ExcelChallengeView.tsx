@@ -9,6 +9,7 @@ import {
   Maximize2,
   Minimize2,
   Play,
+  RotateCcw,
   Send,
 } from 'lucide-react';
 import type {
@@ -45,6 +46,8 @@ interface ExcelChallengeViewProps {
   onFinishAutomation: (result: ExcelAutomationResult) => void;
   onFailAutomation: () => void;
   onSetPresentationStage: (stage: PresentationStage) => void;
+  onResetChallenge: (pin: string) => Promise<void>;
+  onOpenFacilitator: () => void;
 }
 
 type TabMode = 'manual' | 'automation' | 'comparison';
@@ -88,6 +91,8 @@ export function ExcelChallengeView({
   onFinishAutomation,
   onFailAutomation,
   onSetPresentationStage,
+  onResetChallenge,
+  onOpenFacilitator,
 }: ExcelChallengeViewProps) {
   const [activeTab, setActiveTab] = useState<TabMode>('manual');
   const [presentationMode, setPresentationMode] = useState(false);
@@ -305,6 +310,26 @@ export function ExcelChallengeView({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              if (!facilitatorPin) {
+                onOpenFacilitator();
+                return;
+              }
+              await onResetChallenge(facilitatorPin);
+              setAutoProgress(null);
+              setSubmitFeedback(null);
+              setParticipantName('');
+              setRowsInput('');
+              setNotesInput('');
+            }}
+            title={facilitatorPin ? 'Reset Excel Challenge' : 'Unlock Facilitator to Reset'}
+            className="inline-flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset Challenge
+          </button>
           <button
             type="button"
             onClick={() => setPresentationMode((v) => !v)}
