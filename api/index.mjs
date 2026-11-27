@@ -41,6 +41,7 @@ const roundState = {
     answerKeyRows: null,
     unlocked: false,
   },
+  participants: [], // { id, name, password, displayName, lastLoginAt }
 };
 
 function normalizePdfFilename(name) {
@@ -78,16 +79,116 @@ app.post('/api/auth/login', (req, res) => {
     });
   }
 
-  if (!COMPETITOR_USN_REGEX.test(p)) {
+  if (!COMPETITOR_USN_REGEX.test(p) || p === ADMIN_PASSWORD) {
     return res.status(400).json({
       error: 'Participants must enter a valid USN as the password (e.g., 4JK23CS014).',
     });
   }
 
+  const normalizedUsn = p.toUpperCase();
+  const existing = roundState.participants.find(
+    (pt) => pt.password.toUpperCase() === normalizedUsn
+  );
+
+  let displayName = `${u} (${normalizedUsn})`;
+  if (existing) {
+    existing.name = u;
+    existing.displayName = displayName;
+    existing.lastLoginAt = new Date().toISOString();
+  } else {
+    roundState.participants.push({
+      id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: u,
+      password: normalizedUsn,
+      displayName,
+      lastLoginAt: new Date().toISOString(),
+    });
+  }
+
   return res.json({
     role: 'competitor',
-    username: `${u} (${p.toUpperCase()})`,
+    username: displayName,
   });
+});
+
+app.post('/api/facilitator/participants/list', (req, res) => {
+  const { pin } = req.body || {};
+  if (!isValidPin(pin)) {
+    return res.status(403).json({ error: 'Invalid facilitator PIN' });
+  }
+  res.json({ participants: roundState.participants });
+});
+
+app.post('/api/facilitator/participants/upsert', (req, res) => {
+  const { pin, id, name, password } = req.body || {};
+  if (!isValidPin(pin)) {
+    return res.status(403).json({ error: 'Invalid facilitator PIN' });
+  }
+  const cleanName = String(name || '').trim();
+  const cleanPwd = String(password || '').trim().toUpperCase();
+  if (!cleanName || !cleanPwd) {
+    return res.status(400).json({ error: 'Participant name and password (USN) are required.' });
+  }
+  if (cleanPwd === ADMIN_PASSWORD) {
+    return res.status(400).json({ error: 'Participant password cannot be the admin password.' });
+  }
+
+  const newDisplayName = `${cleanName} (${cleanPwd})`;
+  if (id) {
+    const target = roundState.participants.find((pt) => pt.id === id);
+    if (!target) {
+      return res.status(404).json({ error: 'Participant not found.' });
+    }
+    const oldDisplay = target.displayName;
+    target.name = cleanName;
+    target.password = cleanPwd;
+    target.displayName = newDisplayName;
+
+    // Sync renamed displayName on leaderboard and attempt maps
+    const oldKey = oldDisplay.toLowerCase();
+    const newKey = newDisplayName.toLowerCase();
+    if (oldKey !== newKey) {
+      if (roundState.pdf.attemptCounts[oldKey] !== undefined) {
+        roundState.pdf.attemptCounts[newKey] = roundState.pdf.attemptCounts[oldKey];
+        delete roundState.pdf.attemptCounts[oldKey];
+      }
+      if (roundState.pdf.maxAttempts[oldKey] !== undefined) {
+        roundState.pdf.maxAttempts[newKey] = roundState.pdf.maxAttempts[oldKey];
+        delete roundState.pdf.maxAttempts[oldKey];
+      }
+      for (const entry of roundState.pdf.leaderboard) {
+        if (entry.participantName.toLowerCase() === oldKey) {
+          entry.participantName = newDisplayName;
+        }
+      }
+      if (
+        roundState.pdf.winner &&
+        roundState.pdf.winner.participantName.toLowerCase() === oldKey
+      ) {
+        roundState.pdf.winner.participantName = newDisplayName;
+      }
+    }
+    return res.json({ ok: true, participant: target, participants: roundState.participants });
+  }
+
+  const created = {
+    id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    password: cleanPwd,
+    displayName: newDisplayName,
+    lastLoginAt: new Date().toISOString(),
+  };
+  roundState.participants.push(created);
+  res.json({ ok: true, participant: created, participants: roundState.participants });
+});
+
+app.post('/api/facilitator/participants/delete', (req, res) => {
+  const { pin, id } = req.body || {};
+  if (!isValidPin(pin)) {
+    return res.status(403).json({ error: 'Invalid facilitator PIN' });
+  }
+  roundState.participants = roundState.participants.filter((pt) => pt.id !== id);
+  res.json({ ok: true, participants: roundState.participants });
 });
 
 app.get('/api/challenge/state', (_req, res) => {

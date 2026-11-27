@@ -101,6 +101,36 @@ export async function fetchPdfLeaderboard(
   return res.json();
 }
 
+export interface ParticipantRecord {
+  id: string;
+  name: string;
+  password: string;
+  displayName: string;
+  lastLoginAt: string;
+}
+
+export async function fetchParticipants(pin: string): Promise<ParticipantRecord[]> {
+  const data = await postJson<{ participants: ParticipantRecord[] }>(
+    '/api/facilitator/participants/list',
+    { pin }
+  );
+  return data.participants;
+}
+
+export async function upsertParticipant(
+  pin: string,
+  payload: { id?: string; name: string; password: string }
+): Promise<{ ok: boolean; participant: ParticipantRecord; participants: ParticipantRecord[] }> {
+  return postJson('/api/facilitator/participants/upsert', { pin, ...payload });
+}
+
+export async function deleteParticipant(
+  pin: string,
+  id: string
+): Promise<{ ok: boolean; participants: ParticipantRecord[] }> {
+  return postJson('/api/facilitator/participants/delete', { pin, id });
+}
+
 export async function allowPdfRetry(
   pin: string,
   participantName: string

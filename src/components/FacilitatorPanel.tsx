@@ -6,12 +6,16 @@ import {
   KeyRound,
   Lock,
   Pause,
+  Pencil,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Shield,
   Square,
+  Trash2,
   Unlock,
+  Users,
   X,
 } from 'lucide-react';
 import type { ChallengeId, ChallengeRoundState, WinnerRecord } from '../types/arena';
@@ -19,11 +23,15 @@ import { formatDuration, getElapsedMs } from '../engines/timer';
 import { runExcelAutomationEngine } from '../engines/excelEngine';
 import {
   allowPdfRetry,
+  deleteParticipant,
+  fetchParticipants,
   fetchPdfLeaderboard,
   overrideChallengeWinner,
   registerExcelAnswerKey,
   revealPrivateAnswerKey,
+  upsertParticipant,
   verifyFacilitatorPin,
+  type ParticipantRecord,
   type PdfLeaderboardEntry,
 } from '../services/api';
 
@@ -71,14 +79,23 @@ export function FacilitatorPanel({
   const [overrideName, setOverrideName] = useState('');
   const [retryName, setRetryName] = useState('');
   const [pdfLeaderboard, setPdfLeaderboard] = useState<PdfLeaderboardEntry[]>([]);
+  const [participants, setParticipants] = useState<ParticipantRecord[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPassword, setEditPassword] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!isOpen || !pin || selected !== 'pdf') return;
-    fetchPdfLeaderboard()
-      .then((d) => setPdfLeaderboard(d.leaderboard))
+    if (!isOpen || !pin) return;
+    fetchParticipants(pin)
+      .then(setParticipants)
       .catch(() => {});
+    if (selected === 'pdf') {
+      fetchPdfLeaderboard()
+        .then((d) => setPdfLeaderboard(d.leaderboard))
+        .catch(() => {});
+    }
   }, [isOpen, pin, selected]);
 
   if (!isOpen) return null;
@@ -501,6 +518,132 @@ export function FacilitatorPanel({
                 </div>
               </div>
             )}
+
+            {/* Participant Management (Edit Name & Password/USN) */}
+            <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#171717] flex items-center gap-1.5">
+                  <Users className="h-4 w-4 text-[#0077C8]" />
+                  Manage Participants ({participants.length})
+                </span>
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(null);
+                      setEditName('');
+                      setEditPassword('');
+                    }}
+                    className="text-xs font-medium text-neutral-600 hover:text-[#171717] cursor-pointer"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="Participant Name"
+                  className="flex-1 min-w-[140px] rounded border border-[#D9DEE5] bg-white px-3 py-1.5 text-xs text-[#171717] focus:border-[#0077C8] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={editPassword}
+                  onChange={(e) => setEditPassword(e.target.value)}
+                  placeholder="Password / USN (e.g., 4JK23CS014)"
+                  className="flex-1 min-w-[150px] rounded border border-[#D9DEE5] bg-white px-3 py-1.5 text-xs font-mono text-[#171717] focus:border-[#0077C8] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !editName.trim() || !editPassword.trim()}
+                  onClick={async () => {
+                    if (!pin) return;
+                    setBusy(true);
+                    setStatusMsg(null);
+                    try {
+                      const res = await upsertParticipant(pin, {
+                        id: editingId ?? undefined,
+                        name: editName.trim(),
+                        password: editPassword.trim(),
+                      });
+                      setParticipants(res.participants);
+                      setStatusMsg(
+                        editingId
+                          ? `Updated participant: ${res.participant.displayName}`
+                          : `Added participant: ${res.participant.displayName}`
+                      );
+                      setEditingId(null);
+                      setEditName('');
+                      setEditPassword('');
+                      if (selected === 'pdf') {
+                        fetchPdfLeaderboard()
+                          .then((d) => setPdfLeaderboard(d.leaderboard))
+                          .catch(() => {});
+                      }
+                    } catch (err) {
+                      setStatusMsg(err instanceof Error ? err.message : 'Save failed.');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded bg-[#0077C8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0062A6] disabled:opacity-50 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {editingId ? 'Save Changes' : 'Add'}
+                </button>
+              </div>
+
+              {participants.length > 0 && (
+                <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                  {participants.map((pt) => (
+                    <div
+                      key={pt.id}
+                      className="flex items-center justify-between gap-2 rounded border border-[#D9DEE5] bg-white px-3 py-1.5 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#171717]">{pt.name}</span>
+                        <span className="ml-2 font-mono text-[#0077C8]">{pt.password}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingId(pt.id);
+                            setEditName(pt.name);
+                            setEditPassword(pt.password);
+                          }}
+                          title="Edit Name & Password"
+                          className="inline-flex items-center gap-1 rounded border border-[#D9DEE5] bg-[#F2F4F7] px-2 py-1 text-[11px] font-medium text-[#171717] hover:bg-neutral-200 cursor-pointer"
+                        >
+                          <Pencil className="h-3 w-3" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (!pin) return;
+                            setBusy(true);
+                            try {
+                              const res = await deleteParticipant(pin, pt.id);
+                              setParticipants(res.participants);
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          title="Remove"
+                          className="inline-flex items-center rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Answer key reveal & reset */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#D9DEE5]">
