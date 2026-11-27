@@ -1,9 +1,28 @@
 import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 const FACILITATOR_PIN = process.env.FACILITATOR_PIN || '2026';
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'ARJUN_SDC';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'ADMIN@123';
+
+function loadInitialParticipants() {
+  try {
+    const seedPath = path.join(__dirname, 'participants-seed.json');
+    if (fs.existsSync(seedPath)) {
+      const parsed = JSON.parse(fs.readFileSync(seedPath, 'utf-8'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore seed errors
+  }
+  return [];
+}
 
 app.use(express.json({ limit: '2mb' }));
 
@@ -41,7 +60,7 @@ const roundState = {
     answerKeyRows: null,
     unlocked: false,
   },
-  participants: [], // { id, name, password, displayName, lastLoginAt }
+  participants: loadInitialParticipants(), // { id, name, password, displayName, lastLoginAt }
 };
 
 function normalizePdfFilename(name) {
@@ -85,20 +104,26 @@ app.post('/api/auth/login', (req, res) => {
     });
   }
 
+  const normalizedName = u.replace(/\s+/g, ' ');
   const normalizedUsn = p.toUpperCase();
   const existing = roundState.participants.find(
     (pt) => pt.password.toUpperCase() === normalizedUsn
   );
 
-  let displayName = `${u} (${normalizedUsn})`;
+  let displayName;
   if (existing) {
-    existing.name = u;
-    existing.displayName = displayName;
+    // Keep canonical registered name if case-insensitive match, or update if changed
+    if (existing.name.toLowerCase() !== normalizedName.toLowerCase()) {
+      existing.name = normalizedName;
+      existing.displayName = `${normalizedName} (${normalizedUsn})`;
+    }
     existing.lastLoginAt = new Date().toISOString();
+    displayName = existing.displayName;
   } else {
+    displayName = `${normalizedName} (${normalizedUsn})`;
     roundState.participants.push({
       id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: u,
+      name: normalizedName,
       password: normalizedUsn,
       displayName,
       lastLoginAt: new Date().toISOString(),
