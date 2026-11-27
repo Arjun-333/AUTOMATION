@@ -31,6 +31,8 @@ interface FacilitatorPanelProps {
   onLockPin: () => void;
   pdfRound: ChallengeRoundState;
   excelRound: ChallengeRoundState;
+  excelUnlocked: boolean;
+  onToggleExcelUnlocked: (pin: string, unlocked: boolean) => Promise<void>;
   onSelectChallenge: (id: ChallengeId) => void;
   onStartManual: (id: ChallengeId) => void;
   onPauseManual: (id: ChallengeId) => void;
@@ -48,6 +50,8 @@ export function FacilitatorPanel({
   onLockPin,
   pdfRound,
   excelRound,
+  excelUnlocked,
+  onToggleExcelUnlocked,
   onSelectChallenge,
   onStartManual,
   onPauseManual,
@@ -312,25 +316,59 @@ export function FacilitatorPanel({
               </div>
             </div>
 
-            {/* Excel silent key pre-registration */}
+            {/* Excel Challenge Availability Gate + Silent Key Pre-registration */}
             {selected === 'excel' && (
-              <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 space-y-2">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#171717]">
-                  Pre-Load Excel Answer Key (Private)
+              <div className="space-y-3">
+                <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-[#171717]">
+                      Challenge 2 Student Access
+                    </div>
+                    <p className="text-xs text-neutral-600 mt-0.5">
+                      {excelUnlocked
+                        ? 'Excel Data Detective is currently UNLOCKED for participants.'
+                        : 'Excel Data Detective is currently LOCKED until you make it available.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onToggleExcelUnlocked(pin, !excelUnlocked)}
+                    className={`inline-flex items-center gap-1.5 rounded px-4 py-2 text-xs font-semibold text-white cursor-pointer ${
+                      excelUnlocked
+                        ? 'bg-[#F36F21] hover:bg-[#D95E16]'
+                        : 'bg-[#0077C8] hover:bg-[#0062A6]'
+                    }`}
+                  >
+                    {excelUnlocked ? (
+                      <>
+                        <Lock className="h-3.5 w-3.5" /> Lock Challenge 2
+                      </>
+                    ) : (
+                      <>
+                        <Unlock className="h-3.5 w-3.5" /> Make Challenge 2 Available
+                      </>
+                    )}
+                  </button>
                 </div>
-                <p className="text-xs text-neutral-600">
-                  Upload <code className="font-mono text-[#0077C8]">Excel_Data_Detective_Student_Records.xlsx</code> before the manual round so student row submissions can be auto-validated on the server without revealing answers.
-                </p>
-                <label className="inline-flex items-center gap-2 rounded border border-[#0077C8] bg-white px-3.5 py-2 text-xs font-semibold text-[#0077C8] hover:bg-blue-50 cursor-pointer">
-                  <FileSpreadsheet className="h-4 w-4" />
-                  Register Workbook Key Privately
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls"
-                    onChange={handlePreloadExcelKey}
-                    className="hidden"
-                  />
-                </label>
+
+                <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#171717]">
+                    Pre-Load Excel Answer Key (Private)
+                  </div>
+                  <p className="text-xs text-neutral-600">
+                    Upload <code className="font-mono text-[#0077C8]">Excel_Data_Detective_Student_Records.xlsx</code> before the manual round so student row submissions can be auto-validated on the server without revealing answers.
+                  </p>
+                  <label className="inline-flex items-center gap-2 rounded border border-[#0077C8] bg-white px-3.5 py-2 text-xs font-semibold text-[#0077C8] hover:bg-blue-50 cursor-pointer">
+                    <FileSpreadsheet className="h-4 w-4" />
+                    Register Workbook Key Privately
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls"
+                      onChange={handlePreloadExcelKey}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
             )}
 

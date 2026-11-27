@@ -17,13 +17,14 @@ import {
   resumeTimer,
   startTimer,
 } from '../engines/timer';
-import { fetchServerChallengeState, resetServerChallenge } from '../services/api';
+import { fetchServerChallengeState, resetServerChallenge, setExcelAvailability } from '../services/api';
 
 const STORAGE_KEY = 'rpa_challenge_arena_state_v1';
 
 export interface ArenaPersistedState {
   pdf: ChallengeRoundState;
   excel: ChallengeRoundState;
+  excelUnlocked: boolean;
 }
 
 function createInitialRoundState(): ChallengeRoundState {
@@ -67,6 +68,7 @@ function loadInitialState(): ArenaPersistedState {
             manualTimer: rebaseTimer(parsed.excel.manualTimer),
             automationTimer: rebaseTimer(parsed.excel.automationTimer),
           },
+          excelUnlocked: Boolean(parsed.excelUnlocked),
         };
       }
     }
@@ -76,6 +78,7 @@ function loadInitialState(): ArenaPersistedState {
   return {
     pdf: createInitialRoundState(),
     excel: createInitialRoundState(),
+    excelUnlocked: false,
   };
 }
 
@@ -97,6 +100,7 @@ export function useArenaState() {
       .then((srv) => {
         if (!active) return;
         setState((prev) => ({
+          ...prev,
           pdf: {
             ...prev.pdf,
             winner: srv.pdf.winner ?? prev.pdf.winner,
@@ -105,6 +109,7 @@ export function useArenaState() {
             ...prev.excel,
             winner: srv.excel.winner ?? prev.excel.winner,
           },
+          excelUnlocked: srv.excel.unlocked || prev.excelUnlocked,
         }));
       })
       .catch(() => {
@@ -263,6 +268,17 @@ export function useArenaState() {
     []
   );
 
+  const toggleExcelUnlocked = useCallback(
+    async (pin: string, unlocked: boolean) => {
+      await setExcelAvailability(pin, unlocked).catch(() => {});
+      setState((prev) => ({
+        ...prev,
+        excelUnlocked: unlocked,
+      }));
+    },
+    []
+  );
+
   return {
     state,
     startManual,
@@ -276,5 +292,6 @@ export function useArenaState() {
     failAutomation,
     setPresentationStage,
     resetChallenge,
+    toggleExcelUnlocked,
   };
 }

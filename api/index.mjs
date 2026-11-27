@@ -34,6 +34,7 @@ const roundState = {
   excel: {
     winner: null,
     answerKeyRows: null,
+    unlocked: false,
   },
 };
 
@@ -59,6 +60,7 @@ app.get('/api/challenge/state', (_req, res) => {
     excel: {
       hasWinner: Boolean(roundState.excel.winner),
       winner: roundState.excel.winner,
+      unlocked: Boolean(roundState.excel.unlocked),
       hasRegisteredKey: Array.isArray(roundState.excel.answerKeyRows),
       expectedErrorCount: Array.isArray(roundState.excel.answerKeyRows)
         ? roundState.excel.answerKeyRows.length
@@ -78,6 +80,15 @@ app.post('/api/facilitator/pdf-passwords', (req, res) => {
     return res.status(403).json({ error: 'Invalid facilitator PIN' });
   }
   res.json({ passwords: PDF_PASSWORD_MAP });
+});
+
+app.post('/api/facilitator/excel-availability', (req, res) => {
+  const { pin, unlocked } = req.body || {};
+  if (!isValidPin(pin)) {
+    return res.status(403).json({ error: 'Invalid facilitator PIN' });
+  }
+  roundState.excel.unlocked = Boolean(unlocked);
+  res.json({ ok: true, unlocked: roundState.excel.unlocked });
 });
 
 app.post('/api/facilitator/reveal-key', (req, res) => {

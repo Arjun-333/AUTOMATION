@@ -18,6 +18,7 @@ export async function fetchServerChallengeState(): Promise<{
   excel: {
     hasWinner: boolean;
     winner: WinnerRecord | null;
+    unlocked: boolean;
     hasRegisteredKey: boolean;
     expectedErrorCount: number;
   };
@@ -40,6 +41,13 @@ export async function fetchPdfPasswords(pin: string): Promise<Record<string, str
     { pin }
   );
   return data.passwords;
+}
+
+export async function setExcelAvailability(
+  pin: string,
+  unlocked: boolean
+): Promise<{ ok: boolean; unlocked: boolean }> {
+  return postJson('/api/facilitator/excel-availability', { pin, unlocked });
 }
 
 export async function revealPrivateAnswerKey(

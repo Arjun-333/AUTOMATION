@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Shield } from 'lucide-react';
+import { Lock, Shield } from 'lucide-react';
 import type { ChallengeId, WinnerRecord } from './types/arena';
 import { useArenaState } from './hooks/useArenaState';
 import { HomeDashboard } from './components/HomeDashboard';
@@ -24,6 +24,7 @@ export function App() {
     failAutomation,
     setPresentationStage,
     resetChallenge,
+    toggleExcelUnlocked,
   } = useArenaState();
 
   const [activeView, setActiveView] = useState<NavView>('home');
@@ -74,17 +75,23 @@ export function App() {
           <nav className="flex flex-wrap items-center gap-1 sm:gap-2">
             {navItems.map((item) => {
               const active = activeView === item.id;
+              const isLockedExcel = item.id === 'excel' && !state.excelUnlocked;
               return (
                 <button
                   key={item.id}
                   type="button"
+                  disabled={isLockedExcel}
+                  title={isLockedExcel ? 'Locked until facilitator makes Challenge 2 available' : undefined}
                   onClick={() => setActiveView(item.id)}
-                  className={`rounded px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#0077C8] text-white'
-                      : 'text-[#171717] hover:bg-[#F2F4F7]'
+                  className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium transition-colors ${
+                    isLockedExcel
+                      ? 'text-neutral-400 cursor-not-allowed'
+                      : active
+                      ? 'bg-[#0077C8] text-white cursor-pointer'
+                      : 'text-[#171717] hover:bg-[#F2F4F7] cursor-pointer'
                   }`}
                 >
+                  {isLockedExcel && <Lock className="h-3.5 w-3.5 text-[#F36F21]" />}
                   {item.label}
                 </button>
               );
@@ -184,6 +191,8 @@ export function App() {
         onLockPin={() => setFacilitatorPin(null)}
         pdfRound={state.pdf}
         excelRound={state.excel}
+        excelUnlocked={state.excelUnlocked}
+        onToggleExcelUnlocked={toggleExcelUnlocked}
         onSelectChallenge={(id) => setActiveView(id)}
         onStartManual={startManual}
         onPauseManual={pauseManual}

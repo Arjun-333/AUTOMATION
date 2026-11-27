@@ -76,6 +76,7 @@ export function HomeDashboard({
           ]}
           hasWinner={Boolean(arena.excel.winner)}
           hasAutomation={Boolean(arena.excel.excelResult)}
+          locked={!arena.excelUnlocked}
           onEnter={() => onSelectChallenge('excel')}
         />
       </section>
