@@ -143,6 +143,25 @@ export async function importParticipants(
   return postJson('/api/facilitator/participants/import', { pin, entries });
 }
 
+export async function fetchExcelLeaderboard(): Promise<{
+  leaderboard: PdfLeaderboardEntry[];
+  expectedCount: number;
+}> {
+  const res = await fetch('/api/challenge/excel/leaderboard');
+  if (!res.ok) {
+    throw new Error('Failed to fetch Excel leaderboard');
+  }
+  return res.json();
+}
+
+export async function finalizeExcelChallenge(): Promise<{
+  finalized: boolean;
+  winner: WinnerRecord | null;
+  leaderboard: PdfLeaderboardEntry[];
+}> {
+  return postJson('/api/challenge/excel/finalize', {});
+}
+
 export async function allowPdfRetry(
   pin: string,
   participantName: string

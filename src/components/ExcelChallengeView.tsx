@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   Play,
   RotateCcw,
   Send,
+  Trophy,
 } from 'lucide-react';
 import type {
   ChallengeRoundState,
@@ -26,7 +27,14 @@ import {
   generateExcelErrorReportBuffer,
   runExcelAutomationEngine,
 } from '../engines/excelEngine';
-import { registerExcelAnswerKey, submitExcelAnswers, downloadChallengeAsset } from '../services/api';
+import {
+  registerExcelAnswerKey,
+  submitExcelAnswers,
+  downloadChallengeAsset,
+  fetchExcelLeaderboard,
+  finalizeExcelChallenge,
+  type PdfLeaderboardEntry,
+} from '../services/api';
 import { Stopwatch } from './Stopwatch';
 import { ProgressBar } from './ProgressBar';
 import { FirstChallengerWins } from './FirstChallengerWins';
@@ -36,6 +44,7 @@ import { ResultTable, type TableColumn } from './ResultTable';
 interface ExcelChallengeViewProps {
   round: ChallengeRoundState;
   isAdmin: boolean;
+  defaultParticipantName?: string;
   facilitatorPin: string | null;
   onBack: () => void;
   onStartManual: () => void;
@@ -82,6 +91,7 @@ function parseRowNumbersInput(raw: string): number[] {
 export function ExcelChallengeView({
   round,
   isAdmin,
+  defaultParticipantName = '',
   facilitatorPin,
   onBack,
   onStartManual,
@@ -99,7 +109,7 @@ export function ExcelChallengeView({
   const [activeTab, setActiveTab] = useState<TabMode>('manual');
   const [presentationMode, setPresentationMode] = useState(false);
 
-  const [participantName, setParticipantName] = useState('');
+  const [participantName, setParticipantName] = useState(defaultParticipantName);
   const [rowsInput, setRowsInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
   const [submitFeedback, setSubmitFeedback] = useState<{
@@ -115,6 +125,61 @@ export function ExcelChallengeView({
   const [autoProgress, setAutoProgress] = useState<ExcelAutomationProgress | null>(null);
   const [autoError, setAutoError] = useState<string | null>(null);
   const [downloadMsg, setDownloadMsg] = useState<string | null>(null);
+  const [leaderboard, setLeaderboard] = useState<PdfLeaderboardEntry[]>([]);
+  const [expectedCount, setExpectedCount] = useState(30);
+
+  const THIRTY_MIN_MS = 30 * 60 * 1000;
+
+  // Poll Excel leaderboard every 5s
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      fetchExcelLeaderboard()
+        .then((d) => {
+          if (!active) return;
+          setLeaderboard(d.leaderboard);
+          setExpectedCount(d.expectedCount || 30);
+        })
+        .catch(() => {});
+    };
+    load();
+    const id = setInterval(load, 5000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  // Automatic 30-minute fallback close if no perfect 30/30 submission has won
+  useEffect(() => {
+    if (round.manualTimer.status !== 'running' || round.winner) return;
+    const checkId = setInterval(() => {
+      if (getElapsedMs(round.manualTimer) >= THIRTY_MIN_MS) {
+        clearInterval(checkId);
+        onEndManual();
+        finalizeExcelChallenge()
+          .then((res) => {
+            setLeaderboard(res.leaderboard);
+            if (res.winner) {
+              onRecordAttempt(
+                {
+                  id: `finalize-${Date.now()}`,
+                  participantName: res.winner.participantName,
+                  timestamp: res.winner.submissionTimestamp,
+                  elapsedMs: res.winner.completionDurationMs,
+                  correct: true,
+                  isWinner: true,
+                  submittedCount: 0,
+                },
+                res.winner
+              );
+            }
+          })
+          .catch(() => {});
+      }
+    }, 1000);
+    return () => clearInterval(checkId);
+  }, [round.manualTimer, round.winner, onEndManual, onRecordAttempt]);
 
   const isManualLocked = Boolean(round.winner) || round.manualTimer.status === 'finished';
 
@@ -159,6 +224,7 @@ export function ExcelChallengeView({
       };
 
       onRecordAttempt(attempt, res.winner);
+      if (res.leaderboard) setLeaderboard(res.leaderboard);
       setSubmitFeedback({
         type: res.isWinner ? 'success' : 'error',
         text: res.message,
@@ -453,7 +519,7 @@ export function ExcelChallengeView({
                 <li>Download and open <code className="font-mono text-[#0077C8]">Excel_Data_Detective_Student_Records.xlsx</code>.</li>
                 <li>Audit all 150 rows in the <strong>Student Records</strong> sheet (rows 2–151).</li>
                 <li>Check blanks, USN format &amp; duplicates, marks (0–100), email format &amp; duplicates, 10-digit phone, valid/non-future DOB, and Age as of <strong>27 Nov 2026</strong>.</li>
-                <li>Do <strong>not</strong> flag Semester. First participant to submit all 30 erroneous row numbers wins.</li>
+                <li>Do <strong>not</strong> flag Semester. First participant to identify all error records wins immediately (30:00 fallback).</li>
               </ul>
               <div className="pt-2">
                 <button
@@ -485,25 +551,16 @@ export function ExcelChallengeView({
               projectorMode={presentationMode}
             />
 
-            {!isAdmin && !isManualLocked && (
-              <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-6 space-y-2">
-                <h3 className="text-base font-bold text-[#171717]">
-                  Facilitator-Verified Challenge
-                </h3>
-                <p className="text-sm text-neutral-700 leading-relaxed">
-                  No online submission is required for <strong>Excel Data Detective</strong>. Download the workbook, inspect the 150 student records, and present your findings directly to the facilitator for verification.
-                </p>
-              </div>
-            )}
-
-            {isAdmin && !isManualLocked && (
+            {!isManualLocked && (
               <form
                 onSubmit={handleManualSubmit}
                 className="rounded border border-[#D9DEE5] bg-white p-5 sm:p-6 space-y-4"
               >
                 <div className="flex items-center justify-between border-b border-[#D9DEE5] pb-3">
                   <h3 className="text-base font-bold text-[#171717]">Submit Challenger Findings</h3>
-                  <span className="text-xs font-semibold text-[#F36F21]">30 erroneous rows expected</span>
+                  <span className="text-xs font-semibold text-[#F36F21]">
+                    +1 pt per distinct error record (30:00 fallback)
+                  </span>
                 </div>
 
                 <div>
@@ -560,19 +617,76 @@ export function ExcelChallengeView({
 
                 <button
                   type="submit"
-                  disabled={isSubmitting || round.manualTimer.status === 'idle'}
+                  disabled={isSubmitting || (isAdmin && round.manualTimer.status === 'idle')}
                   className="inline-flex items-center gap-2 rounded bg-[#0077C8] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0062A6] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <Send className="h-4 w-4" />
                   {isSubmitting ? 'Validating...' : 'Submit Findings'}
                 </button>
-                {round.manualTimer.status === 'idle' && (
+                {isAdmin && round.manualTimer.status === 'idle' && (
                   <p className="text-xs font-medium text-[#F36F21]">
                     Start the manual timer before accepting participant submissions.
                   </p>
                 )}
               </form>
             )}
+
+            {/* Live Excel Data Detective Leaderboard */}
+            <div className="rounded border border-[#D9DEE5] bg-white p-5">
+              <div className="flex items-center justify-between border-b border-[#D9DEE5] pb-3 mb-3">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-[#0077C8] flex items-center gap-2">
+                  <Trophy className="h-4 w-4 text-[#F36F21]" />
+                  Excel Challenge Leaderboard
+                </h3>
+                <span className="text-xs font-medium text-neutral-500">
+                  +1 pt per distinct error record (Target: {expectedCount})
+                </span>
+              </div>
+              {leaderboard.length === 0 ? (
+                <p className="text-xs text-neutral-500 py-3 text-center">
+                  No submissions yet. Submit your identified row numbers to appear on the leaderboard!
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead className="bg-[#F2F4F7] text-xs uppercase text-neutral-600 border-b border-[#D9DEE5]">
+                      <tr>
+                        <th className="px-3 py-2 font-bold">Rank</th>
+                        <th className="px-3 py-2 font-bold">Participant</th>
+                        <th className="px-3 py-2 font-bold">Points</th>
+                        <th className="px-3 py-2 font-bold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#D9DEE5]">
+                      {leaderboard.map((entry, idx) => (
+                        <tr key={entry.participantName} className="hover:bg-[#F2F4F7]/60">
+                          <td className="px-3 py-2 font-mono font-bold text-[#171717]">
+                            #{idx + 1}
+                          </td>
+                          <td className="px-3 py-2 font-semibold text-[#171717]">
+                            {entry.participantName}
+                          </td>
+                          <td className="px-3 py-2 font-mono font-bold text-[#0077C8]">
+                            {entry.points} / {expectedCount} pts
+                          </td>
+                          <td className="px-3 py-2">
+                            {entry.isWinner ? (
+                              <span className="rounded border border-emerald-400 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                                Winner
+                              </span>
+                            ) : (
+                              <span className="rounded border border-[#D9DEE5] bg-[#F2F4F7] px-2 py-0.5 text-xs font-medium text-neutral-600">
+                                Submitted
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -59,6 +59,7 @@ const roundState = {
     winner: null,
     answerKeyRows: null,
     unlocked: false,
+    leaderboard: [], // { participantName, matchedCount, points, elapsedMs, timestamp, isWinner }
   },
   participants: loadInitialParticipants(), // { id, name, password, displayName, lastLoginAt }
 };
@@ -286,6 +287,22 @@ function getSortedPdfLeaderboard() {
   });
 }
 
+function getSortedExcelLeaderboard() {
+  return [...roundState.excel.leaderboard].sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    return a.timestamp.localeCompare(b.timestamp);
+  });
+}
+
+app.get('/api/challenge/excel/leaderboard', (_req, res) => {
+  res.json({
+    leaderboard: getSortedExcelLeaderboard(),
+    expectedCount: Array.isArray(roundState.excel.answerKeyRows)
+      ? roundState.excel.answerKeyRows.length
+      : 30,
+  });
+});
+
 app.get('/api/challenge/pdf/leaderboard', (req, res) => {
   const username = String(req.query.username || '').trim().toLowerCase();
   const used = username ? roundState.pdf.attemptCounts[username] || 0 : 0;
@@ -497,16 +514,38 @@ app.post('/api/challenge/excel/submit', (req, res) => {
     : [];
 
   const expectedSet = new Set(roundState.excel.answerKeyRows);
-  const isExactMatch =
-    submittedRows.length === expectedSet.size &&
-    submittedRows.every((r) => expectedSet.has(r));
+  const matchedCount = submittedRows.filter((r) => expectedSet.has(r)).length;
+  const points = matchedCount; // +1 point per distinct correctly identified error record
+  const isExactMatch = matchedCount === expectedSet.size;
+  const ts = submissionTimestamp || new Date().toISOString();
+
+  const normName = name.toLowerCase();
+  const existingIdx = roundState.excel.leaderboard.findIndex(
+    (entry) => entry.participantName.toLowerCase() === normName
+  );
+  const entry = {
+    participantName: name,
+    matchedCount,
+    points,
+    elapsedMs: Number(elapsedMs) || 0,
+    timestamp: ts,
+    isWinner: isExactMatch,
+  };
+  if (existingIdx >= 0) {
+    roundState.excel.leaderboard[existingIdx] = entry;
+  } else {
+    roundState.excel.leaderboard.push(entry);
+  }
 
   if (!isExactMatch) {
     return res.json({
       correct: false,
       isWinner: false,
       winnerLocked: false,
-      message: `Submission does not match all ${expectedSet.size} erroneous records. Timer continues!`,
+      points,
+      matchedCount,
+      leaderboard: getSortedExcelLeaderboard(),
+      message: `Submitted! Score: ${points} / ${expectedSet.size} pts. Timer continues!`,
     });
   }
 
@@ -514,7 +553,7 @@ app.post('/api/challenge/excel/submit', (req, res) => {
     participantName: name,
     challengeId: 'excel',
     challengeName: 'Excel Data Detective',
-    submissionTimestamp: submissionTimestamp || new Date().toISOString(),
+    submissionTimestamp: ts,
     completionDurationMs: Number(elapsedMs) || 0,
     correctnessStatus: 'verified_winner',
     submittedAnswers: submittedRows.sort((a, b) => a - b),
@@ -527,7 +566,47 @@ app.post('/api/challenge/excel/submit', (req, res) => {
     isWinner: true,
     winnerLocked: true,
     winner,
-    message: `WE HAVE A WINNER! ${name}`,
+    points,
+    matchedCount,
+    leaderboard: getSortedExcelLeaderboard(),
+    message: `WE HAVE A WINNER! ${name} (${points}/${expectedSet.size} pts)`,
+  });
+});
+
+app.post('/api/challenge/excel/finalize', (_req, res) => {
+  if (roundState.excel.winner) {
+    return res.json({
+      finalized: true,
+      winner: roundState.excel.winner,
+      leaderboard: getSortedExcelLeaderboard(),
+    });
+  }
+
+  const sorted = getSortedExcelLeaderboard();
+  if (sorted.length === 0) {
+    return res.json({
+      finalized: true,
+      winner: null,
+      leaderboard: [],
+    });
+  }
+
+  const top = sorted[0];
+  top.isWinner = true;
+  const winner = {
+    participantName: top.participantName,
+    challengeId: 'excel',
+    challengeName: 'Excel Data Detective',
+    submissionTimestamp: top.timestamp,
+    completionDurationMs: top.elapsedMs,
+    correctnessStatus: 'verified_winner',
+  };
+  roundState.excel.winner = winner;
+
+  res.json({
+    finalized: true,
+    winner,
+    leaderboard: getSortedExcelLeaderboard(),
   });
 });
 
@@ -574,6 +653,7 @@ app.post('/api/challenge/reset', (req, res) => {
   }
   if (challenge === 'excel' || challenge === 'all') {
     roundState.excel.winner = null;
+    roundState.excel.leaderboard = [];
   }
   res.json({ ok: true });
 });
