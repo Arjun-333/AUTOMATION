@@ -37,11 +37,6 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
       <div className="w-full max-w-md rounded border border-[#D9DEE5] bg-white p-7 sm:p-8 shadow-sm">
         {/* Header Branding */}
         <div className="border-b border-[#D9DEE5] pb-5 text-center">
-          <img
-            src="/uipath-ajiet-logo.jpg"
-            alt="UiPath Community AJIET"
-            className="mx-auto h-16 w-16 rounded-full object-cover border border-[#D9DEE5] mb-3"
-          />
           <div className="inline-flex items-center gap-2 rounded border border-[#F36F21]/40 bg-[#F36F21]/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#F36F21]">
             UiPath Community AJIET
           </div>
