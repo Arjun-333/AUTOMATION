@@ -66,6 +66,13 @@ const roundState = {
 
 function normalizePdfFilename(name) {
   const base = String(name || '').trim().split(/[/\\]/).pop() || '';
+  if (/^\d{1,2}$/.test(base)) {
+    return `file_${base.padStart(2, '0')}.pdf`;
+  }
+  const fileMatch = /^file_(\d{1,2})(?:\.pdf)?$/i.exec(base);
+  if (fileMatch) {
+    return `file_${fileMatch[1].padStart(2, '0')}.pdf`;
+  }
   return base.toLowerCase();
 }
 

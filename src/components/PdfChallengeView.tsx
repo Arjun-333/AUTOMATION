@@ -597,10 +597,10 @@ export function PdfChallengeView({
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-neutral-600 mb-1">
-                    7 Suspected Matching PDF Filenames
+                    7 Suspected Matching PDF Numbers
                   </label>
                   <p className="text-xs text-neutral-600 mb-2.5">
-                    <strong>Example:</strong> Enter the full filename including the <code className="font-mono text-[#0077C8] font-semibold">.pdf</code> extension (e.g., <code className="font-mono text-[#171717] font-semibold">File_04.pdf</code>, <code className="font-mono text-[#171717] font-semibold">File_13.pdf</code>, <code className="font-mono text-[#171717] font-semibold">File_22.pdf</code>).
+                    <strong>Example:</strong> Enter just the PDF number from 1 to 67 (e.g., <code className="font-mono text-[#171717] font-semibold">1</code>, <code className="font-mono text-[#171717] font-semibold">12</code>, <code className="font-mono text-[#171717] font-semibold">45</code> for <code className="font-mono text-[#0077C8]">File_01.pdf</code>, <code className="font-mono text-[#0077C8]">File_12.pdf</code>, <code className="font-mono text-[#0077C8]">File_45.pdf</code>).
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {filenameInputs.map((val, idx) => (
@@ -609,7 +609,7 @@ export function PdfChallengeView({
                         type="text"
                         value={val}
                         onChange={(e) => handleFilenameChange(idx, e.target.value)}
-                        placeholder={`Match #${idx + 1} (e.g., File_04.pdf)`}
+                        placeholder={`PDF #${idx + 1} (e.g., 12)`}
                         className="rounded border border-[#D9DEE5] bg-[#F2F4F7] px-3.5 py-2 text-sm font-mono text-[#171717] placeholder:text-neutral-400 focus:border-[#0077C8] focus:bg-white focus:outline-none"
                       />
                     ))}
