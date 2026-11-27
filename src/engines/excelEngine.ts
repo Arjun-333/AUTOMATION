@@ -31,6 +31,16 @@ const USN_FORMAT_REGEX = /^[1-4][A-Za-z]{2}\d{2}[A-Za-z]{2,3}\d{3}$/;
 const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_10_DIGITS_REGEX = /^\d{10}$/;
 
+function isValidEmail(email: string): boolean {
+  if (!BASIC_EMAIL_REGEX.test(email)) return false;
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return false;
+  // Reject consecutive dots, leading dot, or trailing dot in local/domain parts
+  if (local.includes('..') || local.startsWith('.') || local.endsWith('.')) return false;
+  if (domain.includes('..') || domain.startsWith('.') || domain.endsWith('.')) return false;
+  return true;
+}
+
 function isBlank(val: unknown): boolean {
   if (val === null || val === undefined) return true;
   return String(val).trim() === '';
@@ -375,7 +385,7 @@ export async function runExcelAutomationEngine(
           row,
           'Marks',
           `Marks ${marksNum} is out of valid range (0–100)`,
-          'Easy'
+          'Hard'
         );
       }
     }
@@ -384,7 +394,7 @@ export async function runExcelAutomationEngine(
     if (isBlank(row.email)) {
       pushError(row, 'Email', 'Email cannot be blank', 'Easy');
     } else {
-      if (!BASIC_EMAIL_REGEX.test(row.email)) {
+      if (!isValidEmail(row.email)) {
         pushError(
           row,
           'Email',
@@ -488,9 +498,8 @@ export async function runExcelAutomationEngine(
     ''
   );
 
-  const durationMs = Math.max(0, getNow() - startPerf);
-
-  return {
+  const completedAt = new Date().toISOString();
+  const draftResult: ExcelAutomationResult = {
     totalRecordsProcessed: totalRecords,
     totalErrorInstances: errorDetails.length,
     affectedRecords: affectedRowsSet.size,
@@ -498,10 +507,20 @@ export async function runExcelAutomationEngine(
     easyErrorCount: easyErrors,
     mediumErrorCount: mediumErrors,
     hardErrorCount: hardErrors,
-    durationMs,
+    durationMs: Math.max(0, getNow() - startPerf),
     errorDetails,
     processingLog,
-    completedAt: new Date().toISOString(),
+    completedAt,
+  };
+
+  // Generate the downloadable 3-sheet Excel report BEFORE stopping the automation timer
+  const reportBuffer = generateExcelErrorReportBuffer(draftResult);
+  const durationMs = Math.max(0, getNow() - startPerf);
+
+  return {
+    ...draftResult,
+    durationMs,
+    reportBuffer,
   };
 }
 

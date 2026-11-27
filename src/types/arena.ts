@@ -107,6 +107,7 @@ export interface ExcelAutomationResult {
   durationMs: number;
   errorDetails: ExcelErrorDetail[];
   processingLog: ExcelProcessingLogEntry[];
+  reportBuffer?: Uint8Array;
   completedAt: string;
 }
 

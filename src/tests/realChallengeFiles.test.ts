@@ -46,8 +46,10 @@ describe('Real Challenge Files Verification', () => {
       const result = await runExcelAutomationEngine(xlsxBytes);
 
       expect(result.totalRecordsProcessed).toBe(150);
-      expect(result.affectedRecords).toBe(42);
-      expect(result.totalErrorInstances).toBeGreaterThanOrEqual(42);
+      expect(result.affectedRowNumbers).toContain(51);
+      expect(result.affectedRecords).toBe(43);
+      expect(result.totalErrorInstances).toBeGreaterThanOrEqual(43);
+      expect(result.reportBuffer?.byteLength).toBeGreaterThan(0);
       expect(result.easyErrorCount).toBeGreaterThan(0);
       expect(result.mediumErrorCount).toBeGreaterThan(0);
       expect(result.hardErrorCount).toBeGreaterThan(0);

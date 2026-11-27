@@ -680,7 +680,9 @@ export function ExcelChallengeView({
                   <button
                     type="button"
                     onClick={() => {
-                      const buf = generateExcelErrorReportBuffer(round.excelResult!);
+                      const buf =
+                        round.excelResult!.reportBuffer ??
+                        generateExcelErrorReportBuffer(round.excelResult!);
                       triggerDownload(
                         new Blob([buf], {
                           type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
