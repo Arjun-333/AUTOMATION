@@ -191,6 +191,50 @@ app.post('/api/facilitator/participants/delete', (req, res) => {
   res.json({ ok: true, participants: roundState.participants });
 });
 
+app.post('/api/facilitator/participants/import', (req, res) => {
+  const { pin, entries } = req.body || {};
+  if (!isValidPin(pin)) {
+    return res.status(403).json({ error: 'Invalid facilitator PIN' });
+  }
+  if (!Array.isArray(entries)) {
+    return res.status(400).json({ error: 'entries must be an array' });
+  }
+
+  let added = 0;
+  let updated = 0;
+  for (const item of entries) {
+    const cleanName = String(item?.name || '').trim();
+    const cleanPwd = String(item?.password || '').trim().toUpperCase();
+    if (!cleanName || !cleanPwd || cleanPwd === ADMIN_PASSWORD) continue;
+
+    const displayName = `${cleanName} (${cleanPwd})`;
+    const existing = roundState.participants.find(
+      (pt) => pt.password.toUpperCase() === cleanPwd
+    );
+    if (existing) {
+      existing.name = cleanName;
+      existing.displayName = displayName;
+      updated++;
+    } else {
+      roundState.participants.push({
+        id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: cleanName,
+        password: cleanPwd,
+        displayName,
+        lastLoginAt: new Date().toISOString(),
+      });
+      added++;
+    }
+  }
+
+  res.json({
+    ok: true,
+    added,
+    updated,
+    participants: roundState.participants,
+  });
+});
+
 app.get('/api/challenge/state', (_req, res) => {
   res.json({
     pdf: {

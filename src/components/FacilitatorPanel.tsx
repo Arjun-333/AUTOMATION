@@ -15,9 +15,11 @@ import {
   Square,
   Trash2,
   Unlock,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import type { ChallengeId, ChallengeRoundState, WinnerRecord } from '../types/arena';
 import { formatDuration, getElapsedMs } from '../engines/timer';
 import { runExcelAutomationEngine } from '../engines/excelEngine';
@@ -26,6 +28,7 @@ import {
   deleteParticipant,
   fetchParticipants,
   fetchPdfLeaderboard,
+  importParticipants,
   overrideChallengeWinner,
   registerExcelAnswerKey,
   revealPrivateAnswerKey,
@@ -185,6 +188,67 @@ export function FacilitatorPanel({
       setStatusMsg(`Reset ${selected.toUpperCase()} challenge state and winner lock.`);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Reset failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportParticipantsExcel = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !pin) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const wb = XLSX.read(buf, { type: 'array' });
+      const sheetName = wb.SheetNames[0];
+      if (!sheetName) throw new Error('Excel file has no sheets.');
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetName], {
+        defval: '',
+      });
+      if (rows.length === 0) throw new Error('Excel sheet is empty.');
+
+      const keys = Object.keys(rows[0]);
+      const findCol = (patterns: RegExp[]) =>
+        keys.find((k) => patterns.some((re) => re.test(k.trim())));
+
+      const nameCol = findCol([
+        /^(participant\s*)?(full\s*)?(student\s*)?name$/i,
+        /name/i,
+      ]);
+      const usnCol = findCol([
+        /^usn$/i,
+        /^password$/i,
+        /usn/i,
+        /seat\s*number/i,
+        /roll/i,
+      ]);
+
+      if (!nameCol || !usnCol) {
+        throw new Error(
+          `Could not find Name and USN/Password columns. Found columns: ${keys.join(', ')}`
+        );
+      }
+
+      const entries = rows
+        .map((r) => ({
+          name: String(r[nameCol] ?? '').trim(),
+          password: String(r[usnCol] ?? '').trim(),
+        }))
+        .filter((item) => item.name && item.password);
+
+      if (entries.length === 0) {
+        throw new Error('No valid Name + USN rows found in the Excel sheet.');
+      }
+
+      const res = await importParticipants(pin, entries);
+      setParticipants(res.participants);
+      setStatusMsg(
+        `Imported from ${file.name}: ${res.added} added, ${res.updated} updated (Total: ${res.participants.length}).`
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Excel import failed.');
     } finally {
       setBusy(false);
     }
@@ -521,24 +585,36 @@ export function FacilitatorPanel({
 
             {/* Participant Management (Edit Name & Password/USN) */}
             <div className="rounded border border-[#D9DEE5] bg-[#F2F4F7] p-4 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#171717] flex items-center gap-1.5">
                   <Users className="h-4 w-4 text-[#0077C8]" />
                   Manage Participants ({participants.length})
                 </span>
-                {editingId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingId(null);
-                      setEditName('');
-                      setEditPassword('');
-                    }}
-                    className="text-xs font-medium text-neutral-600 hover:text-[#171717] cursor-pointer"
-                  >
-                    Cancel Edit
-                  </button>
-                )}
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 rounded border border-[#0077C8] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0077C8] hover:bg-blue-50 cursor-pointer">
+                    <Upload className="h-3 w-3" />
+                    Import Excel (.xlsx)
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls,.csv"
+                      onChange={handleImportParticipantsExcel}
+                      className="hidden"
+                    />
+                  </label>
+                  {editingId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(null);
+                        setEditName('');
+                        setEditPassword('');
+                      }}
+                      className="text-xs font-medium text-neutral-600 hover:text-[#171717] cursor-pointer"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap gap-2">

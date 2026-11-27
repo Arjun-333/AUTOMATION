@@ -131,6 +131,18 @@ export async function deleteParticipant(
   return postJson('/api/facilitator/participants/delete', { pin, id });
 }
 
+export async function importParticipants(
+  pin: string,
+  entries: { name: string; password: string }[]
+): Promise<{
+  ok: boolean;
+  added: number;
+  updated: number;
+  participants: ParticipantRecord[];
+}> {
+  return postJson('/api/facilitator/participants/import', { pin, entries });
+}
+
 export async function allowPdfRetry(
   pin: string,
   participantName: string
