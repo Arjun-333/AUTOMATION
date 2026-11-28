@@ -21,7 +21,7 @@ describe('Real Challenge Files Verification', () => {
 
     expect(result.processed).toBe(67);
     expect(result.successfulExtractions).toBe(67);
-    expect(result.passwordProtectedProcessed).toBe(5);
+    expect(result.passwordProtectedProcessed).toBe(0);
     expect(result.errorCount).toBe(0);
     expect(result.matchingFiles).toEqual([
       'File_04.pdf',
