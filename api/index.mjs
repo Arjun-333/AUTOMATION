@@ -95,6 +95,17 @@ async function getArenaState() {
       parsed = JSON.parse(parsed);
     }
     if (parsed && parsed.pdf && parsed.excel) {
+      // Merge any newly added seed participants into existing persisted state
+      const seedList = loadInitialParticipants();
+      const existingList = Array.isArray(parsed.participants) ? parsed.participants : [];
+      const seenUsns = new Set(existingList.map((pt) => String(pt.password || '').toUpperCase()));
+      for (const s of seedList) {
+        if (!seenUsns.has(String(s.password || '').toUpperCase())) {
+          existingList.push(s);
+          seenUsns.add(String(s.password || '').toUpperCase());
+        }
+      }
+      parsed.participants = existingList;
       memoryState = parsed;
       return parsed;
     }
@@ -169,17 +180,17 @@ app.post('/api/auth/login', async (req, res) => {
     });
   }
 
-  if (!COMPETITOR_USN_REGEX.test(p) || p === ADMIN_PASSWORD) {
-    return res.status(400).json({
-      error: 'Participants must enter a valid USN as the password (e.g., 4JK23CS014).',
-    });
-  }
-
   const normalizedName = u.replace(/\s+/g, ' ');
   const normalizedUsn = p.toUpperCase();
   const existing = roundState.participants.find(
     (pt) => pt.password.toUpperCase() === normalizedUsn
   );
+
+  if (!existing && (!COMPETITOR_USN_REGEX.test(p) || p === ADMIN_PASSWORD)) {
+    return res.status(400).json({
+      error: 'Participants must enter a valid USN as the password (e.g., 4JK23CS014).',
+    });
+  }
 
   let displayName;
   if (existing) {
