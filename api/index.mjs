@@ -186,31 +186,21 @@ app.post('/api/auth/login', async (req, res) => {
     (pt) => pt.password.toUpperCase() === normalizedUsn
   );
 
-  if (!existing && (!COMPETITOR_USN_REGEX.test(p) || p === ADMIN_PASSWORD)) {
-    return res.status(400).json({
-      error: 'Participants must enter a valid USN as the password (e.g., 4JK23CS014).',
+  const simplifyName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  if (
+    !existing ||
+    p === ADMIN_PASSWORD ||
+    simplifyName(existing.name) !== simplifyName(normalizedName)
+  ) {
+    return res.status(401).json({
+      error:
+        'Access restricted to registered participants. Check your Name and USN or contact the Admin.',
     });
   }
 
-  let displayName;
-  if (existing) {
-    // Keep canonical registered name if case-insensitive match, or update if changed
-    if (existing.name.toLowerCase() !== normalizedName.toLowerCase()) {
-      existing.name = normalizedName;
-      existing.displayName = `${normalizedName} (${normalizedUsn})`;
-    }
-    existing.lastLoginAt = new Date().toISOString();
-    displayName = existing.displayName;
-  } else {
-    displayName = `${normalizedName} (${normalizedUsn})`;
-    roundState.participants.push({
-      id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: normalizedName,
-      password: normalizedUsn,
-      displayName,
-      lastLoginAt: new Date().toISOString(),
-    });
-  }
+  existing.lastLoginAt = new Date().toISOString();
+  const displayName = existing.displayName;
 
   await saveArenaState(roundState);
 
